@@ -60,14 +60,15 @@ ${btn ? `<p style="margin:24px 0 0"><a href="${util.esc(btn.href)}" style="backg
 
 // ---- building blocks for email bodies (inline styles only; email clients ignore stylesheets)
 const MUTED = "#5f6b80";
-// a row of small tiles: [{ label, value, color }]
+// a row of small tiles: [{ label, value, sub, color }]. They're inline blocks rather than table cells,
+// so on a narrow phone they wrap onto another line instead of running off the side of the card.
 function stats(items) {
   items = items.filter(Boolean);
   if (!items.length) return "";
-  const w = Math.floor(100 / items.length);
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:separate;border-spacing:0;margin:4px 0 8px"><tr>${items.map((it, i) =>
-    `<td style="width:${w}%;vertical-align:top;${i ? "padding-left:8px;" : ""}"><div style="background:#f5f7fa;border-radius:12px;padding:12px 14px">
-      <div style="font-size:12px;color:${MUTED}">${it.label}</div><div style="font-size:18px;font-weight:700;color:${it.color || "#172033"};white-space:nowrap">${it.value}</div>${it.sub ? `<div style="font-size:12px;color:${MUTED};white-space:nowrap">${it.sub}</div>` : ""}</div></td>`).join("")}</tr></table>`;
+  const w = items.length === 1 ? 100 : items.length === 2 ? 50 : 33.33;
+  return `<div style="margin:4px -4px 8px;font-size:0;line-height:0">${items.map((it) =>
+    `<div style="display:inline-block;vertical-align:top;width:${w}%;min-width:140px;font-size:15px;line-height:1.5"><div style="margin:4px;background:#f5f7fa;border-radius:12px;padding:12px 14px">`
+    + `<div style="font-size:12px;color:${MUTED}">${it.label}</div><div style="font-size:18px;font-weight:700;color:${it.color || "#172033"};white-space:nowrap">${it.value}</div>${it.sub ? `<div style="font-size:12px;color:${MUTED}">${it.sub}</div>` : ""}</div></div>`).join("")}</div>`;
 }
 // a progress bar
 function bar(pct, color) {

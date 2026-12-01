@@ -1,5 +1,5 @@
 {
-  "version": "2.19.3",
+  "version": "2.19.4",
   "released": "2026-12-01",
-  "motd": "Top categories on Overview now fill each bar toward that category's own budget, so a category over budget shows a full red bar."
+  "motd": "Emails fit on phones now: the number tiles wrap instead of running off the side, and the monthly report has a chart icon instead of a calendar stuck on July 17."
 }
