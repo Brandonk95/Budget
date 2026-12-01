@@ -1,5 +1,5 @@
 {
-  "version": "2.19.2",
-  "released": "2026-11-23",
-  "motd": "Notifications now show the Keel sailboat in your phone's status bar instead of a plain square."
+  "version": "2.19.3",
+  "released": "2026-12-01",
+  "motd": "Top categories on Overview now fill each bar toward that category's own budget, so a category over budget shows a full red bar."
 }

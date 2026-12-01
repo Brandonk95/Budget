@@ -1203,7 +1203,9 @@
     const bills = rec.upcoming.filter((u) => u.days_until >= 0 && u.days_until <= 14);
     const billsOut = bills.filter((u) => u.kind !== "income").reduce((s, u) => s + u.amount, 0);
     const spendCats = d.categories.filter((c) => c.kind !== "income" && c.spent > 0).sort((a, z) => z.spent - a.spent).slice(0, 5);
-    const topMax = Math.max(1, ...spendCats.map((c) => Math.max(c.spent, c.budget)));
+    // a budgeted category's bar fills toward its own budget (full = at or over it); one without a
+    // budget is sized against the biggest spender so the bars still compare
+    const topMax = Math.max(1, ...spendCats.map((c) => c.spent));
     const nwPct = nw.net - nw.change !== 0 ? (nw.change / Math.abs(nw.net - nw.change)) * 100 : 0;
 
     // ---- hello, and the month as a strip of days with bills and paydays on it
@@ -1299,7 +1301,7 @@
             <section class="card" aria-labelledby="ov-cat">
               <div class="card-h"><h2 id="ov-cat" class="ic-h"><span class="kpi-ic" style="--c:var(--s2)" aria-hidden="true">${icon("spending")}</span>Top categories</h2><div class="spacer"></div><a href="#/spending" class="small">Spending →</a></div>
               ${spendCats.length ? spendCats.map((c) => `<div class="cat-row"><div>${catLabel(c)}</div><div class="num">${money(c.spent)}${c.budget ? ` <span class="muted">/ ${money(c.budget)}</span>` : ""}</div>
-                <div class="bar ${c.budget ? barClass(c.pct) : ""}"><i style="width:${(c.spent / topMax) * 100}%;${c.budget && barClass(c.pct) ? "" : `background:${catColor(c)}`}"></i></div></div>`).join("") : `<div class="muted small">No spending yet this month.</div>`}
+                <div class="bar ${c.budget ? barClass(c.pct) : ""}"><i style="width:${c.budget ? Math.min(100, (c.spent / c.budget) * 100) : (c.spent / topMax) * 100}%;${c.budget && barClass(c.pct) ? "" : `background:${catColor(c)}`}"></i></div></div>`).join("") : `<div class="muted small">No spending yet this month.</div>`}
             </section>
           </div>
         </div>
