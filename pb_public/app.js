@@ -153,6 +153,7 @@
     left: '<path d="m15 18-6-6 6-6"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
+    bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
@@ -3342,6 +3343,12 @@
             <div id="cal-box"></div>
           </section>
 
+          <section class="card" aria-labelledby="set-ai">
+            <div class="card-h"><h2 id="set-ai" class="ic-h">${hIc("bot", "s7")}AI agents</h2></div>
+            <p class="small muted" style="margin-top:0">Let Claude or another AI assistant look at your budget and answer questions about it, over MCP. Agents can only read: they can't change anything, move money or reach your bank.</p>
+            <div id="ai-box"></div>
+          </section>
+
           <section class="card" aria-labelledby="set-pr">
             <div class="card-h"><h2 id="set-pr" class="ic-h">${hIc("user", "s1")}Profile</h2></div>
             <form id="profile" class="stack">
@@ -3437,6 +3444,7 @@
     const ia = $("#install-app"); if (ia) ia.onclick = runInstall;
     pushBox($("#push-box", view));
     calBox($("#cal-box", view));
+    agentBox($("#ai-box", view));
     $("#digest-now").onclick = async () => { try { const r = await api("/api/budget/digest", { method: "POST" }); toast("Sent to " + r.to); } catch (err) { fail(err); } };
     $("#logout").onclick = () => { pb.authStore.clear(); history.replaceState(null, "", location.pathname); renderLanding(); };
     const rp = $("#reset-pw"); if (rp) rp.onclick = async () => { try { await pb.collection("users").requestPasswordReset(me.email); toast("Reset link sent"); } catch (err) { fail(err); } };
@@ -3579,6 +3587,71 @@
       };
     };
     draw();
+  }
+
+  // ---- AI agents over MCP: keys, how to connect, and what agents looked at
+  async function agentBox(box) {
+    if (!box) return;
+    let d;
+    try { d = await api("/api/budget/agents"); } catch (err) { box.innerHTML = `<div class="empty small">${esc(err.message)}</div>`; return; }
+    const until = (k) => k.expired ? `<span class="pill err">Expired</span>` : k.expires ? `until ${new Date(k.expires.replace(" ", "T")).toLocaleDateString()}` : "no end date";
+    const keyRow = (k) => `<div class="ai-key">${hIc("bot", k.expired ? "s8" : "s7")}<span class="grow"><b>${esc(k.label)}</b><span class="small muted"><span class="code">${esc(k.hint)}</span> · ${until(k)} · ${k.last_used ? "used " + ago(k.last_used) : "not used yet"}</span></span><button class="btn sm danger ai-del" data-id="${k.id}" data-label="${esc(k.label)}" aria-label="Revoke ${esc(k.label)}">Revoke</button></div>`;
+    const actRow = (a) => `<li><span class="${a.ok ? "" : "ai-fail"}">${esc(a.tool.replace(/_/g, " "))}</span><span class="muted"> · ${esc(a.label)} · ${ago(a.when)}</span></li>`;
+    box.innerHTML = `
+      ${d.keys.length ? `<div class="ai-keys">${d.keys.map(keyRow).join("")}</div>` : ""}
+      <div class="row" style="margin-top:${d.keys.length ? 12 : 0}px"><button class="btn ${d.keys.length ? "" : "primary"}" id="ai-new">${icon("bot")} Connect an agent</button></div>
+      ${d.activity.length ? `<details class="ai-act"><summary class="small">Recent agent activity</summary><ul class="small">${d.activity.map(actRow).join("")}</ul></details>` : ""}`;
+    $("#ai-new", box).onclick = () => newAgentKey(d, () => agentBox(box));
+    $$(".ai-del", box).forEach((b) => (b.onclick = async () => {
+      if (!(await confirmBox(`Revoke the key for "${b.dataset.label}"? That agent loses access right away.`, "Revoke"))) return;
+      try { await api(`/api/budget/agents/${b.dataset.id}`, { method: "DELETE" }); toast("Key revoked"); agentBox(box); } catch (err) { fail(err); }
+    }));
+  }
+
+  function newAgentKey(d, done) {
+    modal("Connect an AI agent", `
+      <form id="ai-form" class="stack">
+        <label class="field"><span>Name it after the agent</span><input name="label" maxlength="60" placeholder="Claude Code on my laptop" required></label>
+        <label class="field"><span>Key works for</span><select name="days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option><option value="0">Until I revoke it</option></select></label>
+        <p class="small muted" style="margin:0">The agent can see your accounts, balances, transactions, budgets, bills, goals and forecasts, the same as you see here. It can't see your bank login or change anything.</p>
+        <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Make key</button></div>
+      </form>`, {
+      onMount: (m, close) => {
+        $("#ai-form", m).onsubmit = async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          let k;
+          try { k = await api("/api/budget/agents", { method: "POST", body: { label: fd.get("label"), days: Number(fd.get("days")) } }); } catch (err) { fail(err); return; }
+          close();
+          showAgentKey(d.url, k);
+          done();
+        };
+      },
+    });
+  }
+
+  function showAgentKey(url, k) {
+    const name = "keel";
+    const cli = `claude mcp add --transport http ${name} ${url} --header "Authorization: Bearer ${k.key}"`;
+    const json = JSON.stringify({ mcpServers: { [name]: { type: "http", url, headers: { Authorization: `Bearer ${k.key}` } } } }, null, 2);
+    const block = (id, label, text) => `<div class="ai-snip"><div class="row"><b class="small grow">${label}</b><button type="button" class="btn sm ai-copy" data-for="${id}">Copy</button></div><pre id="${id}">${esc(text)}</pre></div>`;
+    modal("Your agent key", `
+      <div class="callout warn small">Copy it now: Keel only keeps a fingerprint, so this is the only time you'll see it. Treat it like a password. Anyone with it can read your budget until it ${k.expires ? "expires or you revoke it" : "is revoked"}.</div>
+      ${block("ai-k", "Key", k.key)}
+      ${block("ai-cli", "Claude Code: run this in a terminal", cli)}
+      ${block("ai-json", "Other MCP apps (Cursor, VS Code, a .mcp.json file)", json)}
+      <p class="small muted" style="margin:8px 0 0">The server is <span class="code">${esc(url)}</span> (Streamable HTTP, bearer-token header). Then just ask, e.g. “How am I doing on my budget this month?”</p>
+      <div class="actions"><button class="btn primary" data-close>Done</button></div>`, {
+      wide: true,
+      onMount: (m) => {
+        $$(".ai-copy", m).forEach((b) => (b.onclick = async () => {
+          const text = $("#" + b.dataset.for, m).textContent;
+          try { await navigator.clipboard.writeText(text); toast("Copied"); } catch (_) {
+            const r = document.createRange(); r.selectNodeContents($("#" + b.dataset.for, m)); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Press Ctrl+C to copy");
+          }
+        }));
+      },
+    });
   }
 
   function householdCard(hh, me, smtp) {

@@ -485,6 +485,51 @@ routerAdd("POST", "/api/budget/digest", (e) => {
   return e.json(200, { sent: true, to: user.getString("email") });
 }, $apis.requireAuth("users"));
 
+// ---- AI agents (MCP): keys are managed here with a normal login; the agent itself calls /mcp
+routerAdd("GET", "/api/budget/agents", (e) => {
+  const mcp = require(`${__hooks}/lib/mcp.js`);
+  return e.json(200, { url: (e.app.settings().meta.appURL || "").replace(/\/$/, "") + "/mcp", keys: mcp.listKeys(e.app, e.auth.id), activity: mcp.activity(e.app, e.auth.id, 30), tools: mcp.TOOLS.map((t) => t.title) });
+}, $apis.requireAuth("users"));
+routerAdd("POST", "/api/budget/agents", (e) => {
+  try { return e.json(200, require(`${__hooks}/lib/mcp.js`).createKey(e.app, e.auth.id, e.requestInfo().body || {})); }
+  catch (err) { throw new BadRequestError(String(err.message || err)); }
+}, $apis.requireAuth("users"));
+routerAdd("DELETE", "/api/budget/agents/{id}", (e) => {
+  if (!require(`${__hooks}/lib/mcp.js`).revokeKey(e.app, e.auth.id, e.request.pathValue("id"))) throw new NotFoundError();
+  return e.json(200, { revoked: true });
+}, $apis.requireAuth("users"));
+
+// The MCP endpoint (Streamable HTTP, JSON responses only). Auth is the agent key, not a login.
+routerAdd("POST", "/mcp", (e) => {
+  const mcp = require(`${__hooks}/lib/mcp.js`);
+  const h = e.request.header;
+  // a web page on another site must not be able to drive this from someone's browser
+  const origin = h.get("Origin");
+  if (origin) {
+    const own = (e.app.settings().meta.appURL || "").replace(/\/$/, "");
+    if (origin !== own) return e.json(403, mcp.rpcError(null, -32000, "Origin not allowed"));
+  }
+  const auth = mcp.authenticate(e.app, h.get("Authorization"));
+  if (!auth) {
+    e.response.header().set("WWW-Authenticate", 'Bearer realm="keel", error="invalid_token"');
+    return e.json(401, mcp.rpcError(null, -32001, "Missing, expired or revoked agent key. Make one in Keel under Settings > AI agents."));
+  }
+  if (mcp.rateLimited(e.app, auth.key.id)) {
+    e.response.header().set("Retry-After", "60");
+    return e.json(429, mcp.rpcError(null, -32002, "Too many requests. Try again in a minute."));
+  }
+  let msg;
+  try { msg = JSON.parse(toString(e.request.body) || "null"); } catch (_) { return e.json(400, mcp.rpcError(null, -32700, "Parse error")); }
+  if (Array.isArray(msg)) return e.json(400, mcp.rpcError(null, -32600, "Batches aren't supported"));
+  mcp.touch(e.app, auth.key.id);
+  const out = mcp.handle(e.app, auth, msg, e.realIP());
+  if (!out) return e.noContent(202);
+  return e.json(200, out);
+});
+// no server-to-client stream and no sessions to end
+routerAdd("GET", "/mcp", (e) => { e.response.header().set("Allow", "POST"); return e.json(405, { message: "Use POST with JSON-RPC." }); });
+routerAdd("DELETE", "/mcp", (e) => { e.response.header().set("Allow", "POST"); return e.json(405, { message: "No session to end." }); });
+
 routerAdd("GET", "/api/budget/status", (e) => {
   const rel = require(`${__hooks}/lib/release.js`).info();
   return e.json(200, {
