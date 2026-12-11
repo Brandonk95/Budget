@@ -8,8 +8,21 @@ const util = require(`${__hooks}/lib/util.js`);
 const KINDS = ["needs", "wants", "savings", "income", "transfer"];
 const MAX_PENDING = 50;
 const AUTO_PER_DAY = 25; // past this, an agent's auto-approved changes wait for a person again
-const AUTO_KEY = { create_category: "auto_categories", set_category_budget: "auto_budgets", recategorize_transaction: "auto_recategorize", create_rule: "auto_rules" };
-const CONFIRM_KEY = { create_category: "confirm_categories", set_category_budget: "confirm_budgets", recategorize_transaction: "confirm_recategorize", create_rule: "confirm_rules" };
+const AUTO_KEY = { create_category: "auto_categories", set_category_budget: "auto_budgets", recategorize_transaction: "auto_recategorize", create_rule: "auto_rules", create_bill: "auto_bills", create_goal: "auto_goals" };
+const CONFIRM_KEY = { create_category: "confirm_categories", set_category_budget: "confirm_budgets", recategorize_transaction: "confirm_recategorize", create_rule: "confirm_rules", create_bill: "confirm_bills", create_goal: "confirm_goals" };
+const BILL_KINDS = ["bill", "subscription", "income"];
+const FREQUENCIES = ["weekly", "biweekly", "monthly", "quarterly", "yearly"];
+const DAY_MS = 86400000;
+const todayDay = () => new Date().toISOString().slice(0, 10);
+// a YYYY-MM-DD within [-minDays, +maxDays] of today
+function dayArg(v, what, minDays, maxDays) {
+  const s = String(v || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(Date.parse(s + "T12:00:00Z"))) throw new Error(`${what} must be a date like 2027-01-15.`);
+  const diff = Math.round((Date.parse(s + "T12:00:00Z") - Date.parse(todayDay() + "T12:00:00Z")) / DAY_MS);
+  if (diff < -minDays || diff > maxDays) throw new Error(`${what} must be between ${minDays ? minDays + " days ago" : "today"} and ${Math.round(maxDays / 365)} year${maxDays > 400 ? "s" : ""} from now.`);
+  return s;
+}
+const positive = (v, what) => { const n = amount(v, what); if (!(n > 0)) throw new Error(`${what} must be more than 0.`); return n; };
 const EXPIRE_DAYS = 14;
 const stamp = (ms) => new Date(ms).toISOString().replace("T", " ");
 
@@ -92,6 +105,69 @@ const ACTIONS = {
       if (a.category) { try { require(`${__hooks}/lib/rules.js`).learnFrom(app, t); } catch (_) {} }
       if (t.getFloat("amount") > 0) { try { require(`${__hooks}/lib/recurring.js`).detect(app, uid); } catch (_) {} }
       return `Moved to ${a.to}.`;
+    },
+  },
+  create_bill: {
+    check(app, uid, a) {
+      const name = cleanText(a.name, 60);
+      if (name.length < 2) throw new Error("A bill's name needs at least 2 characters.");
+      const amt = positive(a.amount, "amount");
+      const kind = String(a.kind || "bill").toLowerCase();
+      if (BILL_KINDS.indexOf(kind) < 0) throw new Error("kind must be one of: " + BILL_KINDS.join(", "));
+      const frequency = String(a.frequency || "monthly").toLowerCase();
+      if (FREQUENCIES.indexOf(frequency) < 0) throw new Error("frequency must be one of: " + FREQUENCIES.join(", "));
+      const next = dayArg(a.next_date, "next_date", 31, 400);
+      const rec = require(`${__hooks}/lib/recurring.js`);
+      const key = rec.normalizePayee(name);
+      if (!key) throw new Error("Use the payee's name as it appears on transactions.");
+      const dupe = app.findRecordsByFilter("recurring", "user = {:u} && status = 'active'", "", 0, 0, { u: uid })
+        .find((r) => r.getString("merchant_key") === key || r.getString("name").toLowerCase() === name.toLowerCase());
+      if (dupe) throw new Error(`Keel already tracks “${dupe.getString("name")}” (${money(dupe.getFloat("amount"))} ${dupe.getString("frequency")}).`);
+      const c = a.category ? categoryByName(app, uid, a.category) : null;
+      const what = kind === "income" ? "paycheck" : kind;
+      return {
+        args: { name, amount: amt, kind, frequency, next_date: next, category: c ? c.id : "", merchant_key: key },
+        summary: `New ${what} “${name}”: ${money(amt)} ${frequency}, next on ${next}${c ? `, in ${c.getString("name")}` : ""}`,
+      };
+    },
+    apply(app, uid, a) {
+      if (a.category) { const c = app.findRecordById("categories", a.category); if (c.getString("user") !== uid) throw new Error("That category isn't here anymore."); }
+      const r = new Record(app.findCollectionByNameOrId("recurring"));
+      r.set("user", uid); r.set("name", a.name); r.set("amount", a.amount); r.set("kind", a.kind);
+      r.set("frequency", a.frequency); r.set("next_date", a.next_date + " 12:00:00.000Z"); r.set("category", a.category);
+      r.set("merchant_key", a.merchant_key); r.set("status", "active"); r.set("source", "manual"); r.set("edited", true);
+      app.save(r);
+      return `Now tracking “${a.name}”.`;
+    },
+  },
+  create_goal: {
+    check(app, uid, a) {
+      const name = cleanText(a.name, 60);
+      if (name.length < 2) throw new Error("A goal's name needs at least 2 characters.");
+      if (app.findRecordsByFilter("goals", "user = {:u}", "", 0, 0, { u: uid }).some((g) => g.getString("name").toLowerCase() === name.toLowerCase())) throw new Error(`There's already a goal named “${name}”.`);
+      const target = positive(a.target, "target");
+      const td = a.target_date ? dayArg(a.target_date, "target_date", 0, 365 * 30) : "";
+      let acc = null;
+      if (a.account) {
+        const want = String(a.account).trim().toLowerCase();
+        const all = app.findRecordsByFilter("accounts", "user = {:u}", "name", 0, 0, { u: uid });
+        acc = all.find((x) => x.getString("name").toLowerCase() === want) || null;
+        if (!acc) throw new Error(`No account named "${a.account}". Accounts: ${all.map((x) => x.getString("name")).join(", ")}`);
+      }
+      return {
+        args: { name, target, target_date: td, account: acc ? acc.id : "" },
+        summary: `New goal “${name}”: ${money(target)}${td ? ` by ${td}` : ""}${acc ? `, tracking ${acc.getString("name")}` : ""}`,
+      };
+    },
+    apply(app, uid, a) {
+      let bal = 0;
+      if (a.account) { const acc = app.findRecordById("accounts", a.account); if (acc.getString("user") !== uid) throw new Error("That account isn't here anymore."); bal = acc.getFloat("balance"); }
+      const g = new Record(app.findCollectionByNameOrId("goals"));
+      g.set("user", uid); g.set("name", a.name); g.set("target", a.target); g.set("account", a.account);
+      g.set("target_date", a.target_date ? a.target_date + " 12:00:00.000Z" : ""); g.set("saved", 0);
+      g.set("start_day", todayDay()); g.set("start_amount", util.round2(bal));
+      app.save(g);
+      return `Added the goal “${a.name}”.`;
     },
   },
   create_rule: {

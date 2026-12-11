@@ -142,7 +142,7 @@ function compute(app, userId, monthKey) {
   const avgIncome = avg((b) => b.income);
   const expectedIncome = incomeOverride > 0 ? incomeOverride : Math.max(income, avgIncome);
   const spent = cur.spend;
-  const projectedSpend = spendCats.reduce((s, c) => s + c.projected, 0) + cur.uncatSpend;
+  // projectedSpend is set once bills are known (below): one projection for the whole app
   const budgetLeft = totalBudget - spent;
   const safePerDay = remainingDays > 0 ? Math.max(0, budgetLeft) / remainingDays : 0;
 
@@ -157,14 +157,42 @@ function compute(app, userId, monthKey) {
 
   let bills = { expenses: 0, subscriptions: 0, bills: 0, income: 0, due_this_month: 0, paid_this_month: 0, remaining_this_month: 0 };
   let recurringCount = 0;
-  let billList = [];
+  let billList = [], recCal = [];
   try {
     const rec = require(`${__hooks}/lib/recurring.js`).list(app, userId, r.key);
     bills = rec.totals;
     recurringCount = rec.items.filter((x) => x.status === "active" && x.kind !== "income").length;
     billList = rec.calendar.filter((c) => c.kind !== "income");
+    recCal = rec.calendar;
   } catch (err) { app.logger().error("recurring list", "error", util.errMsg(err)); }
   const recurringTotal = bills.expenses;
+
+  // The month's projected spending, used everywhere (Overview, tips, agents): what's spent, plus
+  // bills still due, plus day-to-day spending so far carried through the rest of the month. Bills
+  // are lumpy (rent on the 1st), so only everyday spending is extrapolated. In the first week this
+  // month's everyday rate is blended with a usual month's, so one early purchase doesn't swing it.
+  let projectedSpend = spent;
+  if (isCurrent) {
+    const billsPaid = bills.paid_this_month || 0, billsDue = bills.remaining_this_month || 0;
+    const everyday = Math.max(0, spent - billsPaid);
+    const rateNow = elapsed > 0 ? everyday / elapsed : 0;
+    const usualRate = Math.max(0, avgSpend - recurringTotal) / r.days;
+    const w = avgSpend > 0 ? Math.min(1, elapsed / 7) : 1;
+    projectedSpend = spent + billsDue + (rateNow * w + usualRate * (1 - w)) * Math.max(0, remainingDays - 1);
+  }
+
+  // Income the tip measures against: paychecks Keel expects this month (what landed, or the usual
+  // amount if still to come) plus other income that's already in. Falls back to expected income
+  // when Keel doesn't know any paychecks.
+  let paycheckIncome = 0, paychecksKnown = false, paychecksIn = 0;
+  for (const c of recCal) {
+    if (c.kind !== "income" || c.lapsed) continue;
+    paychecksKnown = true;
+    paycheckIncome += c.paid ? c.paid_amount : c.amount;
+    if (c.paid) paychecksIn += c.paid_amount;
+  }
+  const otherIncome = Math.max(0, income - paychecksIn);
+  const tipIncome = paychecksKnown ? paycheckIncome + otherIncome : expectedIncome;
 
   const trend = [];
   for (let i = 5; i >= 0; i--) {
@@ -202,21 +230,20 @@ function compute(app, userId, monthKey) {
     } else if (unassigned < -50) {
       tips.push({ level: "bad", text: `Your budget is ${money(-unassigned)} more than your typical income (${money(expectedIncome)}). Trimming a category or two brings it back in line.` });
     }
-    // "On pace" means this month's own pace: what you've spent, plus bills still due, plus your
-    // day-to-day spending so far carried through the rest of the month. (Past averages are not mixed
-    // in: one big month would otherwise predict overspending on day 3.) Wait a week so a single
-    // early purchase doesn't swing it, and say the numbers so the tip can be checked.
-    if (isCurrent && elapsed >= 7) {
-      const billsPaid = bills.paid_this_month || 0, billsDue = bills.remaining_this_month || 0;
-      const everyday = Math.max(0, spent - billsPaid);
-      const paceSpend = spent + billsDue + (everyday / elapsed) * Math.max(0, remainingDays - 1);
-      const savingsRate = (expectedIncome - paceSpend + cur.savings) / expectedIncome;
+    // Uses the same projection as everywhere else. Wait a week so it's this month's pace, and say
+    // the numbers (and where the income comes from) so the tip can be checked.
+    if (isCurrent && elapsed >= 7 && tipIncome > 0) {
+      const paceSpend = projectedSpend;
+      const savingsRate = (tipIncome - paceSpend + cur.savings) / tipIncome;
+      const incWhat = paychecksKnown
+        ? `${money(tipIncome)} income (${money(paycheckIncome)} in paychecks${otherIncome >= 1 ? ` plus ${money(otherIncome)} other income` : ""})`
+        : `${money(tipIncome)} income`;
       if (savingsRate < 0.1) {
         tips.push({
           level: "warn",
-          text: paceSpend > expectedIncome
-            ? `At this month's pace you'll spend about ${money(paceSpend)}, ${money(paceSpend - expectedIncome)} more than your ${money(expectedIncome)} income.`
-            : `At this month's pace you'll spend about ${money(paceSpend)} of your ${money(expectedIncome)} income, saving ${Math.round(savingsRate * 100)}%. Many people aim for 10–20%.`,
+          text: paceSpend > tipIncome
+            ? `At this month's pace you'll spend about ${money(paceSpend)}, ${money(paceSpend - tipIncome)} more than your ${incWhat}.`
+            : `At this month's pace you'll spend about ${money(paceSpend)} of your ${incWhat}, saving ${Math.round(savingsRate * 100)}%. Many people aim for 10–20%.`,
         });
       }
     }
@@ -239,6 +266,7 @@ function compute(app, userId, monthKey) {
     income: util.round2(income), expected_income: util.round2(expectedIncome),
     spent: util.round2(spent), budgeted: util.round2(totalBudget),
     budget_left: util.round2(budgetLeft), projected_spend: util.round2(projectedSpend),
+    month_income: { paychecks: util.round2(paycheckIncome), other: util.round2(otherIncome), total: util.round2(tipIncome), from_paychecks: paychecksKnown },
     safe_per_day: util.round2(safePerDay), uncategorized: { count: cur.uncatCount, amount: util.round2(cur.uncatSpend) },
     split, categories, bills, recurring_total: util.round2(recurringTotal), trend, tips,
     income_override: util.round2(incomeOverride),

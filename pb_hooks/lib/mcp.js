@@ -34,18 +34,24 @@ const PERMS = [
   { key: "read_planning", group: "read", def: true, label: "Forecast and goals", desc: "Cash-flow forecast and savings goals" },
   { key: "write_categories", group: "write", def: false, label: "Suggest new categories", desc: "Add a category, with an optional budget" },
   { key: "write_budgets", group: "write", def: false, label: "Suggest budget changes", desc: "Change a category's monthly budget" },
-  { key: "write_recategorize", group: "write", def: false, label: "Suggest recategorizing transactions", desc: "Move a transaction to another category (needs Transactions)" },
+  { key: "write_recategorize", group: "write", needs: "read_transactions", def: false, label: "Suggest recategorizing transactions", desc: "Move a transaction to another category (needs Transactions)" },
   { key: "write_rules", group: "write", def: false, label: "Suggest categorization rules", desc: "Add a rule that files matching transactions automatically" },
+  { key: "write_bills", group: "write", needs: "read_bills", def: false, label: "Suggest new bills", desc: "Add a recurring bill, subscription or paycheck (needs Bills and paychecks)" },
+  { key: "write_goals", group: "write", needs: "read_planning", def: false, label: "Suggest new goals", desc: "Add a savings goal (needs Forecast and goals)" },
   // approve that kind of suggestion without asking (only counts while the suggestion itself is allowed)
   { key: "auto_categories", group: "auto", parent: "write_categories", def: false, label: "Approve new categories automatically", desc: "" },
   { key: "auto_budgets", group: "auto", parent: "write_budgets", def: false, label: "Approve budget changes automatically", desc: "" },
   { key: "auto_recategorize", group: "auto", parent: "write_recategorize", def: false, label: "Approve recategorizing automatically", desc: "" },
   { key: "auto_rules", group: "auto", parent: "write_rules", def: false, label: "Approve rules automatically", desc: "" },
+  { key: "auto_bills", group: "auto", parent: "write_bills", def: false, label: "Approve new bills automatically", desc: "" },
+  { key: "auto_goals", group: "auto", parent: "write_goals", def: false, label: "Approve new goals automatically", desc: "" },
   // with auto-approve on: the agent first asks the person in the chat, and applies it only after a yes
   { key: "confirm_categories", group: "confirm", parent: "auto_categories", def: true, label: "Agent checks with you in chat first", desc: "" },
   { key: "confirm_budgets", group: "confirm", parent: "auto_budgets", def: true, label: "Agent checks with you in chat first", desc: "" },
   { key: "confirm_recategorize", group: "confirm", parent: "auto_recategorize", def: true, label: "Agent checks with you in chat first", desc: "" },
   { key: "confirm_rules", group: "confirm", parent: "auto_rules", def: true, label: "Agent checks with you in chat first", desc: "" },
+  { key: "confirm_bills", group: "confirm", parent: "auto_bills", def: true, label: "Agent checks with you in chat first", desc: "" },
+  { key: "confirm_goals", group: "confirm", parent: "auto_goals", def: true, label: "Agent checks with you in chat first", desc: "" },
 ];
 const PERM_KEYS = PERMS.reduce((o, p) => { o[p.key] = p; return o; }, {});
 
@@ -58,7 +64,7 @@ function permsOf(key) {
 }
 // recategorizing needs transaction refs; auto-approve needs the suggestion it approves
 function tidy(perms) {
-  if (!perms.read_transactions) perms.write_recategorize = false;
+  for (const p of PERMS) if (p.needs && !perms[p.needs]) perms[p.key] = false;
   for (const p of PERMS) if (p.parent && p.group !== "confirm" && !perms[p.parent]) perms[p.key] = false;
   return perms;
 }
@@ -382,6 +388,26 @@ const TOOLS = [
     "Suggest a rule: transactions whose description or payee contains the text get the category, now and in the future.",
     { pattern: { type: "string", minLength: 3, maxLength: 120, description: "Text to match, e.g. 'netflix'." }, category: { type: "string", description: "Category name." } },
     ["pattern", "category"], "create_rule"),
+  suggest("write_bills", "suggest_new_bill", "Suggest a new bill",
+    "Suggest tracking a recurring bill, subscription or paycheck that Keel doesn't know about yet (check get_bills first). Keel matches future payments to it by its name, so use the payee as it appears on transactions.",
+    {
+      name: { type: "string", minLength: 2, maxLength: 60, description: "Payee name as it shows on transactions, e.g. 'Netflix'." },
+      amount: { type: "number", exclusiveMinimum: 0, description: "Usual amount, positive." },
+      kind: { type: "string", enum: ["bill", "subscription", "income"], description: "Default bill. income = a paycheck or other regular deposit." },
+      frequency: { type: "string", enum: ["weekly", "biweekly", "monthly", "quarterly", "yearly"], description: "Default monthly." },
+      next_date: { type: "string", description: "Next date it's due or expected, YYYY-MM-DD." },
+      category: { type: "string", description: "Category name, optional." },
+    },
+    ["name", "amount", "next_date"], "create_bill"),
+  suggest("write_goals", "suggest_goal", "Suggest a savings goal",
+    "Suggest a new savings goal (check get_goals first). Give an account to track its balance, or leave it out for a goal the person adds money to by hand.",
+    {
+      name: { type: "string", minLength: 2, maxLength: 60 },
+      target: { type: "number", exclusiveMinimum: 0, description: "Amount to reach (for an account, the balance to reach)." },
+      target_date: { type: "string", description: "YYYY-MM-DD, optional." },
+      account: { type: "string", description: "Account name to track, optional." },
+    },
+    ["name", "target"], "create_goal"),
   tool("any_write", "get_pending_changes", "Your suggestions",
     "Changes this household's agents suggested recently and whether each was approved, declined or is still waiting.",
     { only_waiting: { type: "boolean", description: "Only ones still waiting. Default false." } },

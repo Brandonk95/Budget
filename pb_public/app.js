@@ -3715,7 +3715,7 @@
   // recategorizing needs transaction refs, so it follows Transactions
   // and each "approve automatically" follows the suggestion it approves
   function linkPerms(form, d) {
-    const pairs = [["read_transactions", "write_recategorize"]].concat(d.perms.filter((p) => p.parent).map((p) => [p.parent, p.key]));
+    const pairs = d.perms.filter((p) => p.needs).map((p) => [p.needs, p.key]).concat(d.perms.filter((p) => p.parent).map((p) => [p.parent, p.key]));
     const sync = () => {
       for (const [up, down] of pairs) {
         const u = form.elements[up], w = form.elements[down];

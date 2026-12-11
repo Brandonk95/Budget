@@ -1,5 +1,5 @@
 {
-  "version": "2.23.0",
+  "version": "2.24.0",
   "released": "2026-12-11",
-  "motd": "Trust an AI agent with a kind of change? Its Permissions now let you approve new categories, budgets, recategorizing or rules automatically, up to 25 a day. Off unless you turn it on."
+  "motd": "AI agents can now suggest new bills and goals (off until you turn them on). Bills paid by Venmo or transfer a few days early now count as paid, goal pace runs from when you set the goal, and the month's spending projection is the same everywhere."
 }

@@ -68,10 +68,11 @@ function compute(app, userId, g, detail) {
   const td = g.getString("target_date").slice(0, 10);
   const daysLeft = td ? daysBetween(today, td) : null;
 
-  // history: enough for the 90-day pace and six months of deposits, back to the goal's start
+  // history: back to the goal's start (for its pace), and six months of deposits for the detail view
+  const sinceStart = Math.max(0, daysBetween(startDay, today));
   let series = [];
   if (linked) {
-    const span = detail ? Math.max(200, Math.min(730, daysBetween(startDay, today) + 14)) : 90;
+    const span = Math.min(730, Math.max(detail ? 200 : 31, sinceStart + 14));
     series = accountSeries(app, userId, acc, dayOf(Date.now() - span * DAY));
   }
   const at = (day) => { for (let i = series.length - 1; i >= 0; i--) if (series[i].day <= day) return series[i].value; return series.length ? series[0].value : current; };
@@ -79,11 +80,17 @@ function compute(app, userId, g, detail) {
   let startAmount = g.getString("start_day") ? g.getFloat("start_amount") : null;
   if (startAmount == null) startAmount = linked ? at(startDay) : 0;
 
-  // pace = average change per day recently (90 days, or since the goal started if sooner, min 14)
+  // pace = average change per day since the goal started. In its first two weeks a linked goal uses
+  // the account's last 14 days instead, so one deposit doesn't promise a finish date next week.
   let pace = null, paceDays = 0;
   if (linked && series.length > 1) {
-    paceDays = Math.min(90, series.length - 1);
-    pace = (current - series[series.length - 1 - paceDays].value) / paceDays;
+    if (sinceStart >= 14) {
+      paceDays = sinceStart;
+      pace = (current - startAmount) / paceDays;
+    } else {
+      paceDays = Math.min(14, series.length - 1);
+      pace = (current - series[series.length - 1 - paceDays].value) / paceDays;
+    }
   } else if (!linked) {
     paceDays = daysBetween(startDay, today);
     if (paceDays >= 14) pace = (current - startAmount) / paceDays;

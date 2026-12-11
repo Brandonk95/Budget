@@ -143,7 +143,8 @@ Reading tools: `get_overview`, `list_accounts`, `search_transactions`, `get_budg
 | Transactions | Budget changes (`suggest_category_budget`) |
 | Accounts and net worth | Recategorizing a transaction (`suggest_recategorize`, needs Transactions) |
 | Bills and paychecks | Categorization rules (`suggest_rule`) |
-| Forecast and goals | |
+| Forecast and goals | New bills, subscriptions or paychecks (`suggest_new_bill`, needs Bills and paychecks) |
+| | New savings goals (`suggest_goal`, needs Forecast and goals) |
 
 **Approving automatically (optional).** Under each kind of suggestion you can turn on *Approve … automatically* for that agent (off by default, and only available while the suggestion itself is on). Beneath it, *Agent checks with you in chat first* is on by default: the tool answers `needs_confirmation` with a question, the agent asks you in the conversation, and only after you say yes does it call again with `confirmed: true`, which applies the change straight away. Turn that off and the agent just does it. Either way it's capped at 25 automatic approvals per agent per day (after that they wait for you), each is re-checked like any other, and each shows as *Auto-approved* under Recent suggestions.
 

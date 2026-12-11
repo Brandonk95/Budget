@@ -125,10 +125,10 @@ function analyze(group, today, isIncome) {
   };
 }
 
-function loadTx(app, userId, sinceDay) {
+function loadTx(app, userId, sinceDay, withTransfers) {
   return app.findRecordsByFilter(
     "transactions",
-    "user = {:u} && date >= {:s} && exclude = false && (category = '' || category.kind != 'transfer')",
+    "user = {:u} && date >= {:s} && exclude = false" + (withTransfers ? "" : " && (category = '' || category.kind != 'transfer')"),
     "date", 0, 0, { u: userId, s: sinceDay + " 00:00:00.000Z" },
   ).map((t) => ({
     id: t.id, date: t.getString("date"), amount: t.getFloat("amount"), category: t.getString("category"),
@@ -246,13 +246,40 @@ function toPlain(r) {
   };
 }
 
-// Payment matching: a transaction from the same merchant within ±6 days of the expected date.
+// Payment matching. A payment can land a week either side of its date (a Venmo sent on the 1st for
+// something due the 3rd, a paycheck moved for a holiday), so monthly and longer bills look ±8 days,
+// biweekly ±6 and weekly ±3. First by merchant; failing that, any payment the same way for the same
+// amount (within 1%) within 5 days, since P2P apps and bank transfers rarely carry the bill's name.
+const MATCH_DAYS = { weekly: 3, biweekly: 6 };
 function matchPaid(occDay, item, txIndex) {
-  const list = txIndex[item.merchant_key + "|" + (item.kind === "income" ? "in" : "out")] || [];
-  for (const t of list) {
-    if (Math.abs(daysBetween(occDay, t.date.slice(0, 10))) <= 6) return t;
+  const dir = item.kind === "income" ? "in" : "out";
+  const win = MATCH_DAYS[item.frequency] || 8;
+  let best = null, bestGap = 99;
+  for (const t of txIndex[item.merchant_key + "|" + dir] || []) {
+    const gap = Math.abs(daysBetween(occDay, t.date.slice(0, 10)));
+    if (gap <= win && gap < bestGap) { best = t; bestGap = gap; }
   }
-  return null;
+  if (best) return best;
+  const amt = Math.abs(item.amount || 0);
+  if (amt > 0) {
+    const tol = Math.max(0.5, amt * 0.01);
+    for (const t of txIndex["*|" + dir] || []) {
+      const gap = Math.abs(daysBetween(occDay, t.date.slice(0, 10)));
+      if (gap <= Math.min(win, 5) && gap < bestGap && Math.abs(Math.abs(t.amount) - amt) <= tol) { best = t; bestGap = gap; }
+    }
+  }
+  return best;
+}
+// transactions by merchant and direction, plus "*|in" / "*|out" for matching by amount
+function indexTx(txs) {
+  const idx = {};
+  for (const t of txs) {
+    const dir = t.amount > 0 ? "in" : "out";
+    const k = normalizePayee(t.payee || t.description) + "|" + dir;
+    (idx[k] = idx[k] || []).push(t);
+    (idx["*|" + dir] = idx["*|" + dir] || []).push(t);
+  }
+  return idx;
 }
 
 // Subscriptions that stop charging: one missed cycle -> "possibly cancelled" (shown, still counted);
@@ -308,12 +335,8 @@ function list(app, userId, monthKey) {
   const monthEnd = msDay(dayMs(r.end.slice(0, 10)) - DAY);
   const horizon = msDay(dayMs(today) + 30 * DAY);
   const from = monthStart < today ? monthStart : today;
-  const txs = loadTx(app, userId, msDay(dayMs(from) - 10 * DAY));
-  const txIndex = {};
-  for (const t of txs) {
-    const k = normalizePayee(t.payee || t.description) + "|" + (t.amount > 0 ? "in" : "out");
-    (txIndex[k] = txIndex[k] || []).push(t);
-  }
+  // transfers count here: a bill paid by Venmo or a transfer is often filed as one
+  const txIndex = indexTx(loadTx(app, userId, msDay(dayMs(from) - 10 * DAY), true));
 
   reviewSubscriptions(app, recs, items, txIndex, today);
 
@@ -505,11 +528,7 @@ function expected(app, userId, from, to) {
   const today = todayDay();
   const recs = app.findRecordsByFilter("recurring", "user = {:u} && status = 'active'", "name", 0, 0, { u: userId });
   const items = recs.map(toPlain);
-  const txIndex = {};
-  for (const t of loadTx(app, userId, msDay(dayMs(from) - 60 * DAY))) {
-    const k = normalizePayee(t.payee || t.description) + "|" + (t.amount > 0 ? "in" : "out");
-    (txIndex[k] = txIndex[k] || []).push(t);
-  }
+  const txIndex = indexTx(loadTx(app, userId, msDay(dayMs(from) - 60 * DAY), true));
   reviewSubscriptions(app, recs, items, txIndex, today);
   const out = [];
   for (const it of items) {
