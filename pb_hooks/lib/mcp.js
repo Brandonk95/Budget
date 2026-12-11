@@ -36,6 +36,16 @@ const PERMS = [
   { key: "write_budgets", group: "write", def: false, label: "Suggest budget changes", desc: "Change a category's monthly budget" },
   { key: "write_recategorize", group: "write", def: false, label: "Suggest recategorizing transactions", desc: "Move a transaction to another category (needs Transactions)" },
   { key: "write_rules", group: "write", def: false, label: "Suggest categorization rules", desc: "Add a rule that files matching transactions automatically" },
+  // approve that kind of suggestion without asking (only counts while the suggestion itself is allowed)
+  { key: "auto_categories", group: "auto", parent: "write_categories", def: false, label: "Approve new categories automatically", desc: "" },
+  { key: "auto_budgets", group: "auto", parent: "write_budgets", def: false, label: "Approve budget changes automatically", desc: "" },
+  { key: "auto_recategorize", group: "auto", parent: "write_recategorize", def: false, label: "Approve recategorizing automatically", desc: "" },
+  { key: "auto_rules", group: "auto", parent: "write_rules", def: false, label: "Approve rules automatically", desc: "" },
+  // with auto-approve on: the agent first asks the person in the chat, and applies it only after a yes
+  { key: "confirm_categories", group: "confirm", parent: "auto_categories", def: true, label: "Agent checks with you in chat first", desc: "" },
+  { key: "confirm_budgets", group: "confirm", parent: "auto_budgets", def: true, label: "Agent checks with you in chat first", desc: "" },
+  { key: "confirm_recategorize", group: "confirm", parent: "auto_recategorize", def: true, label: "Agent checks with you in chat first", desc: "" },
+  { key: "confirm_rules", group: "confirm", parent: "auto_rules", def: true, label: "Agent checks with you in chat first", desc: "" },
 ];
 const PERM_KEYS = PERMS.reduce((o, p) => { o[p.key] = p; return o; }, {});
 
@@ -44,8 +54,13 @@ function permsOf(key) {
   try { saved = JSON.parse(key.getString("perms") || "{}") || {}; } catch (_) {}
   const out = {};
   for (const p of PERMS) out[p.key] = typeof saved[p.key] === "boolean" ? saved[p.key] : p.def;
-  if (!out.read_transactions) out.write_recategorize = false; // needs transaction refs
-  return out;
+  return tidy(out);
+}
+// recategorizing needs transaction refs; auto-approve needs the suggestion it approves
+function tidy(perms) {
+  if (!perms.read_transactions) perms.write_recategorize = false;
+  for (const p of PERMS) if (p.parent && p.group !== "confirm" && !perms[p.parent]) perms[p.key] = false;
+  return perms;
 }
 const canWrite = (perms) => PERMS.some((p) => p.group === "write" && perms[p.key]);
 
@@ -95,8 +110,7 @@ function createKey(app, userId, body) {
   // chosen when the key is made; anything not chosen keeps its default (changes stay off)
   const perms = {};
   for (const p of PERMS) perms[p.key] = body.perms && typeof body.perms[p.key] === "boolean" ? body.perms[p.key] : p.def;
-  if (!perms.read_transactions) perms.write_recategorize = false;
-  rec.set("perms", perms);
+  rec.set("perms", tidy(perms));
   app.save(rec);
   return { key, id: rec.id, label, hint: rec.getString("hint"), expires: rec.getString("expires") || null };
 }
@@ -107,8 +121,7 @@ function setPerms(app, userId, id, perms) {
   if (rec.getString("user") !== userId) return null;
   const cur = permsOf(rec);
   for (const k in perms || {}) if (PERM_KEYS[k] && typeof perms[k] === "boolean") cur[k] = perms[k];
-  if (!cur.read_transactions) cur.write_recategorize = false;
-  rec.set("perms", cur);
+  rec.set("perms", tidy(cur));
   app.save(rec);
   return cur;
 }
@@ -194,11 +207,12 @@ const tool = (perm, name, title, description, properties, run) => ({ perm, name,
 // a change tool: never changes data, it files a suggestion for the person to approve
 const SUGGEST = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const reasonArg = { type: "string", maxLength: 500, description: "One sentence on why, shown to the person when they decide." };
+const confirmedArg = { type: "boolean", description: "Set true only when an earlier call came back needs_confirmation and the person has since said yes in this conversation." };
 const suggest = (perm, name, title, description, properties, required, action) => ({
-  perm, name, title, description: description + " Nothing changes until the person approves it in Keel.",
-  inputSchema: { type: "object", properties: Object.assign({}, properties, { reason: reasonArg }), required, additionalProperties: false },
+  perm, name, title, description: description + " Usually it waits for the person to approve it in Keel; the result says whether it was applied right away.",
+  inputSchema: { type: "object", properties: Object.assign({}, properties, { reason: reasonArg, confirmed: confirmedArg }), required, additionalProperties: false },
   annotations: Object.assign({ title }, SUGGEST),
-  run: (app, uid, a, auth) => require(`${__hooks}/lib/changes.js`).propose(app, uid, auth, action, a),
+  run: (app, uid, a, auth, perms) => require(`${__hooks}/lib/changes.js`).propose(app, uid, auth, action, a, perms),
 });
 const monthOf = (a) => (a && /^\d{4}-\d{2}$/.test(a.month || "") ? a.month : util.currentMonth());
 const num = (v, lo, hi, d) => { const n = Number(v); return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -378,7 +392,7 @@ const allowed = (t, perms) => (t.perm === "any_write" ? canWrite(perms) : !!perm
 
 const instructions = (perms) => "Keel is a personal budgeting app. " +
   (canWrite(perms)
-    ? "Most tools only read. The suggest_* tools file a change for the person to approve in Keel: nothing changes until they do, so tell them what you suggested. No tool can move money or contact a bank. "
+    ? "Most tools only read. The suggest_* tools file a change for the person to approve in Keel; the person may have set some kinds to be approved automatically, and each result's status says which (pending or approved). A status of needs_confirmation means: ask the person the question it gives, in plain words, and only if they clearly say yes, call the same tool again with confirmed: true; if they say no, drop it. Never set confirmed without asking. Tell them what you suggested or changed. No tool can move money or contact a bank. "
     : "These tools are read-only: they can't change anything, move money or contact a bank. ") +
   "Only the parts of the budget this person shared with you are available. " +
   "Money is in the account's currency (usually USD). Transaction amounts are negative for money out and positive for money in. " +

@@ -7,6 +7,9 @@ const util = require(`${__hooks}/lib/util.js`);
 
 const KINDS = ["needs", "wants", "savings", "income", "transfer"];
 const MAX_PENDING = 50;
+const AUTO_PER_DAY = 25; // past this, an agent's auto-approved changes wait for a person again
+const AUTO_KEY = { create_category: "auto_categories", set_category_budget: "auto_budgets", recategorize_transaction: "auto_recategorize", create_rule: "auto_rules" };
+const CONFIRM_KEY = { create_category: "confirm_categories", set_category_budget: "confirm_budgets", recategorize_transaction: "confirm_recategorize", create_rule: "confirm_rules" };
 const EXPIRE_DAYS = 14;
 const stamp = (ms) => new Date(ms).toISOString().replace("T", " ");
 
@@ -118,12 +121,21 @@ function expireOld(app, uid) {
     .bind({ u: uid, c: stamp(Date.now() - EXPIRE_DAYS * 86400000) }).execute();
 }
 
-function propose(app, uid, auth, action, args) {
+function propose(app, uid, auth, action, args, perms) {
   const def = ACTIONS[action];
   if (!def) throw new Error("Unknown change.");
   expireOld(app, uid);
   if (app.countRecords("agent_changes", $dbx.hashExp({ user: uid, status: "pending" })) >= MAX_PENDING) throw new Error(`There are already ${MAX_PENDING} suggestions waiting. Ask the person to review them in Keel first.`);
   const out = def.check(app, uid, args || {});
+  const auto = !!(perms && perms[AUTO_KEY[action]]);
+  // auto-approved, but the person wants the agent to check with them in the chat first
+  if (auto && perms[CONFIRM_KEY[action]] && !(args && args.confirmed === true)) {
+    return {
+      status: "needs_confirmation", summary: out.summary,
+      ask: `Before I do this, can you confirm: ${out.summary}?`,
+      note: "Nothing has changed. Ask the person this in the conversation. If they say yes, call this tool again with the same arguments plus confirmed: true and it will be applied right away. If they say no, don't.",
+    };
+  }
   const rec = new Record(app.findCollectionByNameOrId("agent_changes"));
   rec.set("user", uid);
   rec.set("key_id", auth.key.id);
@@ -134,8 +146,22 @@ function propose(app, uid, auth, action, args) {
   rec.set("reason", cleanText(args && args.reason, 500));
   rec.set("status", "pending");
   app.save(rec);
+
+  // the person chose to approve this kind automatically for this agent
+  let capped = false;
+  if (auto) {
+    const since = stamp(Date.now() - 86400000);
+    const today = app.findRecordsByFilter("agent_changes", "key_id = {:k} && decided_by = 'auto' && created > {:s}", "", 0, 0, { k: auth.key.id, s: since }).length;
+    if (today < AUTO_PER_DAY) {
+      const done = decide(app, uid, "auto", rec.id, true);
+      return done.status === "approved"
+        ? { change: rec.id, status: "approved", summary: out.summary, result: done.result, note: "Applied: the person set this kind of change to be approved automatically. Tell them it's done." }
+        : { change: rec.id, status: done.status, summary: out.summary, result: done.result };
+    }
+    capped = true;
+  }
   nudge(app, auth);
-  return { change: rec.id, status: "pending", summary: out.summary, note: "Nothing has changed yet. The person approves or declines this in Keel (Settings > AI agents). Check later with get_pending_changes." };
+  return { change: rec.id, status: "pending", summary: out.summary, note: (capped ? `This agent reached its ${AUTO_PER_DAY} automatic approvals for the day, so this one waits. ` : "") + "Nothing has changed yet. The person approves or declines this in Keel (Settings > AI agents). Check later with get_pending_changes." };
 }
 
 // a phone notification, at most every 10 minutes per person
@@ -153,7 +179,7 @@ function nudge(app, auth) {
 
 const plain = (r) => ({
   id: r.id, label: r.getString("label"), action: r.getString("action"), summary: r.getString("summary"), reason: r.getString("reason"),
-  status: r.getString("status"), result: r.getString("result"), created: r.getString("created"), decided_at: r.getString("decided_at") || null,
+  status: r.getString("status"), result: r.getString("result"), auto: r.getString("decided_by") === "auto", created: r.getString("created"), decided_at: r.getString("decided_at") || null,
 });
 
 function list(app, uid, opts) {
@@ -191,4 +217,4 @@ function decide(app, uid, deciderId, id, approve) {
   return plain(rec);
 }
 
-module.exports = { ACTIONS, propose, list, decide, KINDS };
+module.exports = { AUTO_PER_DAY, ACTIONS, propose, list, decide, KINDS };

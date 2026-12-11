@@ -145,7 +145,9 @@ Reading tools: `get_overview`, `list_accounts`, `search_transactions`, `get_budg
 | Bills and paychecks | Categorization rules (`suggest_rule`) |
 | Forecast and goals | |
 
-Suggestions never change anything by themselves. They wait under **Settings → AI agents → Waiting for your OK** (with a note on Overview and a phone notification) until someone in the household approves or declines each one; they're checked again when approved, and expire after 14 days. Agents can follow up with `get_pending_changes`.
+**Approving automatically (optional).** Under each kind of suggestion you can turn on *Approve … automatically* for that agent (off by default, and only available while the suggestion itself is on). Beneath it, *Agent checks with you in chat first* is on by default: the tool answers `needs_confirmation` with a question, the agent asks you in the conversation, and only after you say yes does it call again with `confirmed: true`, which applies the change straight away. Turn that off and the agent just does it. Either way it's capped at 25 automatic approvals per agent per day (after that they wait for you), each is re-checked like any other, and each shows as *Auto-approved* under Recent suggestions.
+
+Otherwise, suggestions never change anything by themselves. They wait under **Settings → AI agents → Waiting for your OK** (with a note on Overview and a phone notification) until someone in the household approves or declines each one; they're checked again when approved, and expire after 14 days. Agents can follow up with `get_pending_changes`.
 
 How it's kept safe:
 

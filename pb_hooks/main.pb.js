@@ -493,7 +493,8 @@ routerAdd("GET", "/api/budget/agents", (e) => {
   return e.json(200, {
     url: (e.app.settings().meta.appURL || "").replace(/\/$/, "") + "/mcp",
     keys: mcp.listKeys(e.app, e.auth.id),
-    perms: mcp.PERMS.map((p) => ({ key: p.key, group: p.group, label: p.label, desc: p.desc, def: p.def })),
+    perms: mcp.PERMS.map((p) => ({ key: p.key, group: p.group, parent: p.parent || null, label: p.label, desc: p.desc, def: p.def })),
+    auto_per_day: changes.AUTO_PER_DAY,
     pending: changes.list(e.app, uid, { pending: true }),
     decided: changes.list(e.app, uid, { limit: 60 }).filter((c) => c.status !== "pending").slice(0, 15),
     activity: mcp.activity(e.app, e.auth.id, 30),

@@ -1,5 +1,5 @@
 {
-  "version": "2.22.0",
+  "version": "2.23.0",
   "released": "2026-12-11",
-  "motd": "Choose exactly what each AI agent can see, and optionally let one suggest changes: new categories, budgets, recategorizing and rules. Every kind of change starts off, and each suggestion waits for your OK under Settings > AI agents."
+  "motd": "Trust an AI agent with a kind of change? Its Permissions now let you approve new categories, budgets, recategorizing or rules automatically, up to 25 a day. Off unless you turn it on."
 }

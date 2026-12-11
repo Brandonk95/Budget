@@ -3660,12 +3660,13 @@
       const what = oauth ? `Connected app${k.redirect_host ? ` · ${esc(k.redirect_host)}` : ""}` : `<span class="code">${esc(k.hint)}</span> · ${until(k)}`;
       const reads = d.perms.filter((p) => p.group === "read" && k.perms[p.key]).length;
       const writes = d.perms.filter((p) => p.group === "write" && k.perms[p.key]).length;
-      const access = `${reads === d.perms.filter((p) => p.group === "read").length ? "Reads everything" : reads ? `Reads ${reads} of ${d.perms.filter((p) => p.group === "read").length}` : "Reads nothing"} · ${writes ? `<span class="ai-w">Can suggest ${writes} kind${writes === 1 ? "" : "s"} of change</span>` : "Read-only"}`;
+      const autos = d.perms.filter((p) => p.group === "auto" && k.perms[p.key]).length;
+      const access = `${reads === d.perms.filter((p) => p.group === "read").length ? "Reads everything" : reads ? `Reads ${reads} of ${d.perms.filter((p) => p.group === "read").length}` : "Reads nothing"} · ${writes ? `<span class="ai-w">Can suggest ${writes} kind${writes === 1 ? "" : "s"} of change${autos ? `, ${autos === writes ? "all" : autos} approved automatically` : ""}</span>` : "Read-only"}`;
       return `<div class="ai-key">${hIc(oauth ? "link" : "bot", k.expired ? "s8" : oauth ? "s1" : "s7")}<span class="grow"><b>${esc(k.label)}</b><span class="small muted">${what} · ${k.last_used ? "used " + ago(k.last_used) : "not used yet"}${oauth && k.expired ? ` · <span class="pill err">Signed out</span>` : ""}</span><span class="small muted">${access}</span></span><span class="row ai-btns"><button class="btn sm ai-perm" data-id="${k.id}">Permissions</button><button class="btn sm danger ai-del" data-id="${k.id}" data-label="${esc(k.label)}" aria-label="${oauth ? "Disconnect" : "Revoke"} ${esc(k.label)}">${oauth ? "Disconnect" : "Revoke"}</button></span></div>`;
     };
     const chRow = (c) => `<div class="ai-ch" data-id="${c.id}">${hIc("bot", "s4")}<span class="grow"><b>${esc(c.summary)}</b><span class="small muted">${esc(c.label)} · ${ago(c.created)}</span>${c.reason ? `<span class="small ai-why">“${esc(c.reason)}”</span>` : ""}</span><span class="row ai-btns"><button class="btn sm primary ai-ok" data-id="${c.id}">Approve</button><button class="btn sm ai-no" data-id="${c.id}">Decline</button></span></div>`;
     const ST = { approved: ["ok", "Approved"], declined: ["", "Declined"], failed: ["err", "Couldn't apply"], expired: ["", "Expired"] };
-    const doneRow = (c) => `<li><span class="pill ${ST[c.status][0]}">${ST[c.status][1]}</span> ${esc(c.summary)}<span class="muted"> · ${esc(c.label)}${c.result && c.status === "failed" ? ` · ${esc(c.result)}` : ""}</span></li>`;
+    const doneRow = (c) => `<li><span class="pill ${ST[c.status][0]}">${c.auto && c.status === "approved" ? "Auto-approved" : ST[c.status][1]}</span> ${esc(c.summary)}<span class="muted"> · ${esc(c.label)}${c.result && c.status === "failed" ? ` · ${esc(c.result)}` : ""}</span></li>`;
     const actRow = (a) => `<li><span class="${a.ok ? "" : "ai-fail"}">${esc(a.tool.replace(/_/g, " "))}</span><span class="muted"> · ${esc(a.label)} · ${ago(a.when)}</span></li>`;
     box.innerHTML = `
       ${d.pending.length ? `<div class="ai-pend"><div class="row"><b class="grow">Waiting for your OK</b><span class="pill warn-p">${d.pending.length}</span></div>${d.pending.map(chRow).join("")}</div>` : ""}
@@ -3702,16 +3703,30 @@
     const row = (p) => `<label class="set-row ai-pt"><span class="grow"><b>${esc(p.label)}</b><span class="small muted">${esc(p.desc)}</span></span><input type="checkbox" class="sw" name="${p.key}" ${perms[p.key] ? "checked" : ""}></label>`;
     return `<div class="set-h">What it can see</div>${d.perms.filter((p) => p.group === "read").map(row).join("")}
       <div class="set-h">What it can suggest</div>
-      <p class="small muted" style="margin:0 0 4px">Off unless you turn them on. A suggestion changes nothing until you approve it here, under AI agents.</p>
-      ${d.perms.filter((p) => p.group === "write").map(row).join("")}`;
+      <p class="small muted" style="margin:0 0 4px">Off unless you turn them on. A suggestion changes nothing until you approve it here, under AI agents, unless you choose to approve that kind automatically.</p>
+      ${d.perms.filter((p) => p.group === "write").map((w) => {
+        const a = d.perms.find((p) => p.parent === w.key);
+        const c = a && d.perms.find((p) => p.parent === a.key);
+        return row(w) + (a ? `<label class="set-row ai-pt ai-auto"><span class="grow"><b>${esc(a.label)}</b><span class="small muted">No trip to Keel to approve it, up to ${d.auto_per_day} a day. You'll see each one under Recent suggestions.</span></span><input type="checkbox" class="sw" name="${a.key}" ${perms[a.key] ? "checked" : ""}></label>` : "")
+          + (c ? `<label class="set-row ai-pt ai-auto ai-conf"><span class="grow"><b>${esc(c.label)}</b><span class="small muted">It asks “is this what you want?” in the conversation and makes the change only after you say yes. Off: it just does it.</span></span><input type="checkbox" class="sw" name="${c.key}" ${perms[c.key] ? "checked" : ""}></label>` : "");
+      }).join("")}`;
   }
   const defaultPerms = (d) => d.perms.reduce((o, p) => { o[p.key] = p.def; return o; }, {});
   // recategorizing needs transaction refs, so it follows Transactions
-  function linkPerms(form) {
-    const t = form.elements.read_transactions, r = form.elements.write_recategorize;
-    if (!t || !r) return;
-    const sync = () => { if (!t.checked) r.checked = false; r.disabled = !t.checked; };
-    t.addEventListener("change", sync); sync();
+  // and each "approve automatically" follows the suggestion it approves
+  function linkPerms(form, d) {
+    const pairs = [["read_transactions", "write_recategorize"]].concat(d.perms.filter((p) => p.parent).map((p) => [p.parent, p.key]));
+    const sync = () => {
+      for (const [up, down] of pairs) {
+        const u = form.elements[up], w = form.elements[down];
+        if (!u || !w) continue;
+        const keep = w.closest(".ai-conf"); // "check with you first" keeps its setting while hidden
+        if ((!u.checked || u.disabled) && !keep) w.checked = false;
+        w.disabled = !u.checked || u.disabled;
+        const row = w.closest(".ai-auto"); if (row) row.classList.toggle("off", w.disabled);
+      }
+    };
+    form.addEventListener("change", sync); sync();
   }
   const readPerms = (form, d) => d.perms.reduce((o, p) => { o[p.key] = !!form.elements[p.key].checked; return o; }, {});
 
@@ -3724,12 +3739,15 @@
       </form>`, {
       onMount: (m, close) => {
         const f = $("#ai-pf", m);
-        linkPerms(f);
+        linkPerms(f, d);
         f.onsubmit = async (e) => {
           e.preventDefault();
           const perms = readPerms(f, d);
           const newWrites = d.perms.filter((p) => p.group === "write" && perms[p.key] && !k.perms[p.key]);
-          if (newWrites.length && !(await confirmBox(`Let ${k.label} suggest: ${newWrites.map((p) => p.label.replace(/^Suggest /, "")).join(", ")}? You'll still approve each suggestion before anything changes.`, "Allow"))) return;
+          const newAutos = d.perms.filter((p) => p.group === "auto" && perms[p.key] && !k.perms[p.key]);
+          if (newWrites.length && !newAutos.length && !(await confirmBox(`Let ${k.label} suggest: ${newWrites.map((p) => p.label.replace(/^Suggest /, "")).join(", ")}? You'll still approve each suggestion before anything changes.`, "Allow"))) return;
+          const noAsk = newAutos.filter((p) => { const c = d.perms.find((x) => x.parent === p.key); return c && !perms[c.key]; });
+          if (newAutos.length && !(await confirmBox(`Let ${k.label} make these changes without approving them in Keel: ${newAutos.map((p) => p.label.replace(/^Approve | automatically$/g, "")).join(", ")}? ${noAsk.length ? "For some of them it won't ask you in chat first either. " : "It will check with you in the chat before each one. "}Up to ${d.auto_per_day} a day; each shows under Recent suggestions, and you can undo it by hand.`, "Allow"))) return;
           try { await api(`/api/budget/agents/${k.id}/perms`, { method: "POST", body: { perms } }); toast("Permissions saved"); close(); done(); } catch (err) { fail(err); }
         };
       },
@@ -3746,7 +3764,7 @@
         <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Make key</button></div>
       </form>`, {
       onMount: (m, close) => {
-        linkPerms($("#ai-form", m));
+        linkPerms($("#ai-form", m), d);
         $("#ai-form", m).onsubmit = async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);

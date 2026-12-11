@@ -1698,6 +1698,10 @@ svg.spark { color: var(--s1); }
 .ai-pdet summary { cursor: pointer; }
 .ai-pdet[open] summary { margin-bottom: 4px; }
 .ai-pt { padding: 10px 0; }
+.ai-auto { margin-left: 20px; padding-left: 12px; border-left: 2px solid var(--border); }
+.ai-auto.off { opacity: .5; }
+.ai-auto.ai-conf { margin-left: 40px; }
+.ai-auto.off.ai-conf { display: none; }
 /* the card is a narrow column: actions go on their own line, lined up with the text */
 .ai-key, .ai-ch { flex-wrap: wrap; align-items: flex-start; }
 .ai-key .grow, .ai-ch .grow { flex: 1 1 0; }
