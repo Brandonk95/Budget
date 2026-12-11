@@ -8,8 +8,14 @@ const util = require(`${__hooks}/lib/util.js`);
 const KINDS = ["needs", "wants", "savings", "income", "transfer"];
 const MAX_PENDING = 50;
 const AUTO_PER_DAY = 25; // past this, an agent's auto-approved changes wait for a person again
-const AUTO_KEY = { create_category: "auto_categories", set_category_budget: "auto_budgets", recategorize_transaction: "auto_recategorize", create_rule: "auto_rules", create_bill: "auto_bills", create_goal: "auto_goals" };
-const CONFIRM_KEY = { create_category: "confirm_categories", set_category_budget: "confirm_budgets", recategorize_transaction: "confirm_recategorize", create_rule: "confirm_rules", create_bill: "confirm_bills", create_goal: "confirm_goals" };
+const AUTO_KEY = { create_category: "auto_categories", set_category_budget: "auto_budgets", recategorize_transaction: "auto_recategorize", create_rule: "auto_rules", create_bill: "auto_bills", create_goal: "auto_goals", set_budget_settings: "auto_settings" };
+const CONFIRM_KEY = { create_category: "confirm_categories", set_category_budget: "confirm_budgets", recategorize_transaction: "confirm_recategorize", create_rule: "confirm_rules", create_bill: "confirm_bills", create_goal: "confirm_goals", set_budget_settings: "confirm_settings" };
+// agent argument -> household setting on the owner's user record
+const SETTINGS = [
+  ["monthly_budget", "budget_total", "Monthly spending budget", "off"],
+  ["expected_income", "income_override", "Expected income", "automatic"],
+  ["low_balance_warning", "cash_floor", "Low-balance warning", "off"],
+];
 const BILL_KINDS = ["bill", "subscription", "income"];
 const FREQUENCIES = ["weekly", "biweekly", "monthly", "quarterly", "yearly"];
 const DAY_MS = 86400000;
@@ -105,6 +111,29 @@ const ACTIONS = {
       if (a.category) { try { require(`${__hooks}/lib/rules.js`).learnFrom(app, t); } catch (_) {} }
       if (t.getFloat("amount") > 0) { try { require(`${__hooks}/lib/recurring.js`).detect(app, uid); } catch (_) {} }
       return `Moved to ${a.to}.`;
+    },
+  },
+  set_budget_settings: {
+    check(app, uid, a) {
+      const owner = app.findRecordById("users", uid);
+      const out = {}, parts = [];
+      const show = (v, zero) => (v > 0 ? money(v) : zero);
+      for (const [arg, field, label, zero] of SETTINGS) {
+        if (a[arg] == null) continue;
+        const v = amount(a[arg], arg);
+        const was = util.round2(owner.getFloat(field));
+        if (v === was) continue;
+        out[field] = v;
+        parts.push(`${label}: ${show(was, zero)} → ${show(v, zero)}${field === "budget_total" || field === "income_override" ? (v > 0 ? " a month" : "") : ""}`);
+      }
+      if (!parts.length) throw new Error("Nothing would change. Give monthly_budget, expected_income or low_balance_warning with a new value.");
+      return { args: out, summary: parts.join("; ") };
+    },
+    apply(app, uid, a) {
+      const owner = app.findRecordById("users", uid);
+      for (const [, field] of SETTINGS) if (typeof a[field] === "number") owner.set(field, a[field]);
+      app.save(owner);
+      return "Budget settings updated.";
     },
   },
   create_bill: {

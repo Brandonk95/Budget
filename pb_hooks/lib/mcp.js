@@ -36,6 +36,7 @@ const PERMS = [
   { key: "write_budgets", group: "write", def: false, label: "Suggest budget changes", desc: "Change a category's monthly budget" },
   { key: "write_recategorize", group: "write", needs: "read_transactions", def: false, label: "Suggest recategorizing transactions", desc: "Move a transaction to another category (needs Transactions)" },
   { key: "write_rules", group: "write", def: false, label: "Suggest categorization rules", desc: "Add a rule that files matching transactions automatically" },
+  { key: "write_settings", group: "write", needs: "read_budget", def: false, label: "Suggest budget settings", desc: "Your overall monthly spending budget, expected income and low-balance warning (needs Budgets and spending)" },
   { key: "write_bills", group: "write", needs: "read_bills", def: false, label: "Suggest new bills", desc: "Add a recurring bill, subscription or paycheck (needs Bills and paychecks)" },
   { key: "write_goals", group: "write", needs: "read_planning", def: false, label: "Suggest new goals", desc: "Add a savings goal (needs Forecast and goals)" },
   // approve that kind of suggestion without asking (only counts while the suggestion itself is allowed)
@@ -43,6 +44,7 @@ const PERMS = [
   { key: "auto_budgets", group: "auto", parent: "write_budgets", def: false, label: "Approve budget changes automatically", desc: "" },
   { key: "auto_recategorize", group: "auto", parent: "write_recategorize", def: false, label: "Approve recategorizing automatically", desc: "" },
   { key: "auto_rules", group: "auto", parent: "write_rules", def: false, label: "Approve rules automatically", desc: "" },
+  { key: "auto_settings", group: "auto", parent: "write_settings", def: false, label: "Approve budget settings automatically", desc: "" },
   { key: "auto_bills", group: "auto", parent: "write_bills", def: false, label: "Approve new bills automatically", desc: "" },
   { key: "auto_goals", group: "auto", parent: "write_goals", def: false, label: "Approve new goals automatically", desc: "" },
   // with auto-approve on: the agent first asks the person in the chat, and applies it only after a yes
@@ -50,6 +52,7 @@ const PERMS = [
   { key: "confirm_budgets", group: "confirm", parent: "auto_budgets", def: true, label: "Agent checks with you in chat first", desc: "" },
   { key: "confirm_recategorize", group: "confirm", parent: "auto_recategorize", def: true, label: "Agent checks with you in chat first", desc: "" },
   { key: "confirm_rules", group: "confirm", parent: "auto_rules", def: true, label: "Agent checks with you in chat first", desc: "" },
+  { key: "confirm_settings", group: "confirm", parent: "auto_settings", def: true, label: "Agent checks with you in chat first", desc: "" },
   { key: "confirm_bills", group: "confirm", parent: "auto_bills", def: true, label: "Agent checks with you in chat first", desc: "" },
   { key: "confirm_goals", group: "confirm", parent: "auto_goals", def: true, label: "Agent checks with you in chat first", desc: "" },
 ];
@@ -388,6 +391,14 @@ const TOOLS = [
     "Suggest a rule: transactions whose description or payee contains the text get the category, now and in the future.",
     { pattern: { type: "string", minLength: 3, maxLength: 120, description: "Text to match, e.g. 'netflix'." }, category: { type: "string", description: "Category name." } },
     ["pattern", "category"], "create_rule"),
+  suggest("write_settings", "suggest_budget_settings", "Suggest budget settings",
+    "Suggest changing the household's overall budget settings. Give one or more; leave out what shouldn't change. Category budgets are separate (suggest_category_budget).",
+    {
+      monthly_budget: { type: "number", minimum: 0, description: "Overall monthly spending budget; categories without their own budget share what's left. 0 turns it off." },
+      expected_income: { type: "number", minimum: 0, description: "Expected monthly income. 0 = let Keel estimate it from deposits." },
+      low_balance_warning: { type: "number", minimum: 0, description: "Warn when checking is projected to drop below this. 0 turns it off." },
+    },
+    [], "set_budget_settings"),
   suggest("write_bills", "suggest_new_bill", "Suggest a new bill",
     "Suggest tracking a recurring bill, subscription or paycheck that Keel doesn't know about yet (check get_bills first). Keel matches future payments to it by its name, so use the payee as it appears on transactions.",
     {

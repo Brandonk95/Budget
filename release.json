@@ -1,5 +1,5 @@
 {
-  "version": "2.24.0",
+  "version": "2.25.0",
   "released": "2026-12-11",
-  "motd": "AI agents can now suggest new bills and goals (off until you turn them on). Bills paid by Venmo or transfer a few days early now count as paid, goal pace runs from when you set the goal, and the month's spending projection is the same everywhere."
+  "motd": "AI agents can now suggest your overall budget settings too: the monthly spending budget, expected income and low-balance warning. Off until you turn it on in the agent's Permissions."
 }
