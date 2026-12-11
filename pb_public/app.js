@@ -153,6 +153,7 @@
     left: '<path d="m15 18-6-6 6-6"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -337,7 +338,8 @@
           if (state.status.smtp) pb.collection("users").requestVerification(fd.email).catch(() => {});
         }
         await pb.collection("users").authWithPassword(fd.email, fd.password);
-        let pending = ""; try { pending = sessionStorage.getItem("keel_join") || ""; } catch (_) {}
+        let pending = "", authz = ""; try { pending = sessionStorage.getItem("keel_join") || ""; authz = sessionStorage.getItem("keel_authz") || ""; } catch (_) {}
+        if (authz) { history.replaceState(null, "", "#/authorize/" + authz); await start(); return; }
         if (pending) { history.replaceState(null, "", "#/join/" + pending); await start(); return; }
         await start();
       } catch (err) {
@@ -366,6 +368,9 @@
     bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
     calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
     mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+    eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    unplug: '<path d="m19 5 3-3"/><path d="m2 22 3-3"/><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/>',
   };
   const actIcon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ACT_ICONS[k]}</svg>`;
   const goHome = () => { history.replaceState(null, "", "#/"); route(); };
@@ -520,12 +525,63 @@
     };
   }
 
+  // ------------------------------------------------------------------ connect an app (OAuth)
+  // An MCP app (like a claude.ai connector) sent the person here to approve read-only access.
+  async function renderAuthorize(rid) {
+    const name = state.status.app_name || "Keel";
+    document.title = `Connect an app · ${name}`;
+    const clearPending = () => { try { sessionStorage.removeItem("keel_authz"); } catch (_) {} };
+    const bad = (title, text) => {
+      clearPending();
+      $("#act-body").innerHTML = `${actSeal(false)}<h1 class="act-h">${esc(title)}</h1><p class="act-p">${esc(text)}</p><button class="btn act-go" id="act-home">Open ${esc(name)}</button>`;
+      $("#act-home").onclick = () => { history.replaceState(null, "", "#/"); location.reload(); };
+    };
+    if (!pb.authStore.isValid) {
+      try { sessionStorage.setItem("keel_authz", rid); } catch (_) {}
+      actionCard(`<h1 class="act-h">Sign in to connect an app</h1>
+        <p class="act-p">An AI app is asking for read-only access to your ${esc(name)} budget. Sign in first, then you'll see exactly who's asking and decide.</p>
+        <button class="btn primary act-go" id="az-in">Sign in</button><button class="btn act-go" id="az-new">Create an account</button>`);
+      $("#az-in").onclick = () => { history.replaceState(null, "", "#/login"); renderAuth("login"); };
+      $("#az-new").onclick = () => { history.replaceState(null, "", "#/register"); renderAuth("register"); };
+      return;
+    }
+    actionCard(`<div class="act-wait"><span class="loading-dots">Checking the request</span></div>`);
+    let d;
+    try { d = await api(`/api/budget/oauth/${encodeURIComponent(rid)}`); } catch (err) { return bad("This link didn't work", errText(err)); }
+    const me = pb.authStore.record;
+    const app = esc(d.app_name);
+    const where = d.local ? "an app on this computer" : `<b>${esc(d.redirect_host)}</b>`;
+    $("#act-body").innerHTML = `<h1 class="act-h">${d.verified ? `Connect ${app}?` : `Connect an app calling itself “${app}”?`}</h1>
+      ${d.verified ? `<p class="az-from ok">${actIcon("lock")}<span>Sends you back to ${where}</span></p>`
+        : `<p class="callout warn small" style="text-align:left">${name} doesn't recognize this app${d.local ? "" : `, which sends you back to <b>${esc(d.redirect_host)}</b>`}. Only continue if you started connecting it yourself just now.</p>`}
+      <ul class="act-list" style="text-align:left">
+        <li>${actIcon("eye")}<span>It can <b>see</b> your accounts, balances, transactions, budgets, bills, goals and forecasts.</span></li>
+        <li>${actIcon("lock")}<span>It <b>can't</b> change anything, move money or see your bank login.</span></li>
+        <li>${actIcon("unplug")}<span>Disconnect it anytime in Settings under AI agents.</span></li>
+      </ul>
+      <p class="act-p small">Signed in as <b>${esc(me.email)}</b></p>
+      <button class="btn primary act-go" id="az-yes">Allow read-only access</button><button class="btn act-go" id="az-no">Cancel</button>`;
+    const go = async (approve, b) => {
+      b.disabled = true; b.classList.add("loading");
+      try {
+        const r = await api(`/api/budget/oauth/${encodeURIComponent(rid)}`, { method: "POST", body: { approve } });
+        clearPending();
+        $("#act-body").innerHTML = `${actSeal(approve)}<h1 class="act-h">${approve ? `Connected` : "Cancelled"}</h1><p class="act-p">${approve ? `Taking you back to ${app}…` : "Nothing was shared."}</p>`;
+        location.href = r.redirect;
+      } catch (err) { bad("That didn't work", errText(err)); }
+    };
+    $("#az-yes").onclick = (e) => go(true, e.currentTarget);
+    $("#az-no").onclick = (e) => go(false, e.currentTarget);
+  }
+
   // ------------------------------------------------------------------ public homepage
   function renderPublic() {
     const h = location.hash.replace(/^#\/?/, "");
     if (h === "login" || h === "register") return renderAuth(h);
     const jn = /^join\/([^/?#]+)/.exec(h);
     if (jn) return renderJoin(decodeURIComponent(jn[1]));
+    const az = /^authorize\/([^/?#]+)/.exec(h);
+    if (az) return renderAuthorize(decodeURIComponent(az[1]));
     const act = /^(verify|reset|email-change)\/([^/?#]+)/.exec(h);
     if (act) return renderAction(act[1], decodeURIComponent(act[2]));
     if (h.startsWith("reset") || h.startsWith("verify") || h.startsWith("email-change")) return renderAuth("login");
@@ -710,6 +766,8 @@
     if (reloadIfPending()) return; // a newer version is waiting: load it instead of rendering old code
     const jn = /^#\/?join\/([^/?#]+)/.exec(location.hash);
     if (jn) return renderJoin(decodeURIComponent(jn[1]));
+    const az = /^#\/?authorize\/([^/?#]+)/.exec(location.hash);
+    if (az) return renderAuthorize(decodeURIComponent(az[1]));
     const act = /^#\/?(verify|reset|email-change)\/([^/?#]+)/.exec(location.hash);
     if (act) return renderAction(act[1], decodeURIComponent(act[2]));
     if (!pb.authStore.isValid) return renderPublic();
@@ -3595,16 +3653,26 @@
     let d;
     try { d = await api("/api/budget/agents"); } catch (err) { box.innerHTML = `<div class="empty small">${esc(err.message)}</div>`; return; }
     const until = (k) => k.expired ? `<span class="pill err">Expired</span>` : k.expires ? `until ${new Date(k.expires.replace(" ", "T")).toLocaleDateString()}` : "no end date";
-    const keyRow = (k) => `<div class="ai-key">${hIc("bot", k.expired ? "s8" : "s7")}<span class="grow"><b>${esc(k.label)}</b><span class="small muted"><span class="code">${esc(k.hint)}</span> · ${until(k)} · ${k.last_used ? "used " + ago(k.last_used) : "not used yet"}</span></span><button class="btn sm danger ai-del" data-id="${k.id}" data-label="${esc(k.label)}" aria-label="Revoke ${esc(k.label)}">Revoke</button></div>`;
+    const keyRow = (k) => {
+      const oauth = k.kind === "oauth";
+      const what = oauth ? `Connected app${k.redirect_host ? ` · ${esc(k.redirect_host)}` : ""}` : `<span class="code">${esc(k.hint)}</span> · ${until(k)}`;
+      return `<div class="ai-key">${hIc(oauth ? "link" : "bot", k.expired ? "s8" : oauth ? "s1" : "s7")}<span class="grow"><b>${esc(k.label)}</b><span class="small muted">${what} · ${k.last_used ? "used " + ago(k.last_used) : "not used yet"}${oauth && k.expired ? ` · <span class="pill err">Signed out</span>` : ""}</span></span><button class="btn sm danger ai-del" data-id="${k.id}" data-label="${esc(k.label)}" aria-label="${oauth ? "Disconnect" : "Revoke"} ${esc(k.label)}">${oauth ? "Disconnect" : "Revoke"}</button></div>`;
+    };
     const actRow = (a) => `<li><span class="${a.ok ? "" : "ai-fail"}">${esc(a.tool.replace(/_/g, " "))}</span><span class="muted"> · ${esc(a.label)} · ${ago(a.when)}</span></li>`;
     box.innerHTML = `
       ${d.keys.length ? `<div class="ai-keys">${d.keys.map(keyRow).join("")}</div>` : ""}
-      <div class="row" style="margin-top:${d.keys.length ? 12 : 0}px"><button class="btn ${d.keys.length ? "" : "primary"}" id="ai-new">${icon("bot")} Connect an agent</button></div>
+      <div class="ai-conn"><b class="small">Claude (claude.ai or the Claude app)</b><span class="small muted">Settings → Connectors → Add custom connector, paste this URL, then approve here when asked.</span>
+        <div class="cal-url"><input readonly value="${esc(d.url)}" aria-label="Connector URL" id="ai-url"><button class="btn" id="ai-url-copy">Copy</button></div></div>
+      <div class="ai-conn"><b class="small">Claude Code and other MCP apps</b><span class="small muted">Make a key the app sends with each request.</span>
+        <div class="row" style="margin-top:8px"><button class="btn" id="ai-new">${icon("bot")} Make a key</button></div></div>
       ${d.activity.length ? `<details class="ai-act"><summary class="small">Recent agent activity</summary><ul class="small">${d.activity.map(actRow).join("")}</ul></details>` : ""}`;
     $("#ai-new", box).onclick = () => newAgentKey(d, () => agentBox(box));
+    $("#ai-url", box).onfocus = (e) => e.target.select();
+    $("#ai-url-copy", box).onclick = async () => { try { await navigator.clipboard.writeText(d.url); toast("Connector URL copied"); } catch (_) { $("#ai-url", box).select(); toast("Press Ctrl+C to copy"); } };
     $$(".ai-del", box).forEach((b) => (b.onclick = async () => {
-      if (!(await confirmBox(`Revoke the key for "${b.dataset.label}"? That agent loses access right away.`, "Revoke"))) return;
-      try { await api(`/api/budget/agents/${b.dataset.id}`, { method: "DELETE" }); toast("Key revoked"); agentBox(box); } catch (err) { fail(err); }
+      const word = b.textContent;
+      if (!(await confirmBox(`${word} "${b.dataset.label}"? It loses access right away.`, word))) return;
+      try { await api(`/api/budget/agents/${b.dataset.id}`, { method: "DELETE" }); toast(word === "Revoke" ? "Key revoked" : "Disconnected"); agentBox(box); } catch (err) { fail(err); }
     }));
   }
 

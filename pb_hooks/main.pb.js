@@ -505,14 +505,13 @@ routerAdd("POST", "/mcp", (e) => {
   const h = e.request.header;
   // a web page on another site must not be able to drive this from someone's browser
   const origin = h.get("Origin");
-  if (origin) {
-    const own = (e.app.settings().meta.appURL || "").replace(/\/$/, "");
-    if (origin !== own) return e.json(403, mcp.rpcError(null, -32000, "Origin not allowed"));
-  }
+  if (origin && !mcp.originAllowed(e.app, origin)) return e.json(403, mcp.rpcError(null, -32000, "Origin not allowed"));
   const auth = mcp.authenticate(e.app, h.get("Authorization"));
   if (!auth) {
-    e.response.header().set("WWW-Authenticate", 'Bearer realm="keel", error="invalid_token"');
-    return e.json(401, mcp.rpcError(null, -32001, "Missing, expired or revoked agent key. Make one in Keel under Settings > AI agents."));
+    // tells OAuth-capable apps (claude.ai) where to sign in; key users just need a valid key
+    const meta = (e.app.settings().meta.appURL || "").replace(/\/$/, "") + "/.well-known/oauth-protected-resource/mcp";
+    e.response.header().set("WWW-Authenticate", `Bearer resource_metadata="${meta}"` + (h.get("Authorization") ? ', error="invalid_token"' : ""));
+    return e.json(401, mcp.rpcError(null, -32001, "Missing, expired or revoked agent key or token. Make a key in Keel under Settings > AI agents, or connect again."));
   }
   if (mcp.rateLimited(e.app, auth.key.id)) {
     e.response.header().set("Retry-After", "60");
@@ -526,6 +525,58 @@ routerAdd("POST", "/mcp", (e) => {
   if (!out) return e.noContent(202);
   return e.json(200, out);
 });
+// ---- OAuth sign-in for MCP apps that can't send a key (claude.ai custom connectors)
+// metadata: where the resource's sign-in server is, and what that server supports
+for (const p of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]) {
+  routerAdd("GET", p, (e) => e.json(200, require(`${__hooks}/lib/oauth.js`).resourceMetadata(e.app)));
+}
+for (const p of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
+  routerAdd("GET", p, (e) => e.json(200, require(`${__hooks}/lib/oauth.js`).serverMetadata(e.app)));
+}
+routerAdd("POST", "/oauth/register", (e) => {
+  const O = require(`${__hooks}/lib/oauth.js`);
+  e.response.header().set("Cache-Control", "no-store");
+  try { return e.json(201, O.register(e.app, e.requestInfo().body || {}, e.realIP())); }
+  catch (err) { return e.json(err.status || 400, { error: err.code || "invalid_client_metadata", error_description: String(err.message || err) }); }
+});
+routerAdd("GET", "/oauth/authorize", (e) => {
+  const O = require(`${__hooks}/lib/oauth.js`);
+  const util = require(`${__hooks}/lib/util.js`);
+  const q = e.request.url.query();
+  const get = (k) => q.get(k) || "";
+  const out = O.authorize(e.app, { client_id: get("client_id"), redirect_uri: get("redirect_uri"), response_type: get("response_type"), code_challenge: get("code_challenge"), code_challenge_method: get("code_challenge_method"), state: get("state"), scope: get("scope"), resource: get("resource") });
+  if (out.redirect) return e.redirect(302, out.redirect);
+  const name = util.esc(e.app.settings().meta.appName || "Keel");
+  return e.html(400, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${util.esc(out.page.title)} · ${name}</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:480px;margin:12vh auto;padding:0 20px;color:#172033"><h1 style="font-size:22px">${util.esc(out.page.title)}</h1><p>${util.esc(out.page.text)}</p><p><a href="/">Open ${name}</a></p></body>`);
+});
+routerAdd("POST", "/oauth/token", (e) => {
+  const O = require(`${__hooks}/lib/oauth.js`);
+  const h = e.response.header(); h.set("Cache-Control", "no-store"); h.set("Pragma", "no-cache");
+  try { return e.json(200, O.token(e.app, e.requestInfo().body || {}, e.request.header.get("Authorization"))); }
+  catch (err) {
+    if (!err.code || !err.status) e.app.logger().error("oauth token failed", "error", String(err));
+    if (err.status === 401) h.set("WWW-Authenticate", 'Basic realm="keel"');
+    return e.json(err.status || 500, { error: err.code || "server_error", error_description: err.status ? String(err.message) : "Something went wrong." });
+  }
+});
+routerAdd("POST", "/oauth/revoke", (e) => {
+  const O = require(`${__hooks}/lib/oauth.js`);
+  try { return e.json(200, O.revoke(e.app, e.requestInfo().body || {}, e.request.header.get("Authorization"))); }
+  catch (err) { return e.json(err.status || 400, { error: err.code || "invalid_request", error_description: String(err.message || err) }); }
+});
+// the approve screen in the web app (signed in as the person)
+routerAdd("GET", "/api/budget/oauth/{rid}", (e) => {
+  const O = require(`${__hooks}/lib/oauth.js`);
+  try { return e.json(200, O.describe(e.app, e.request.pathValue("rid"))); }
+  catch (err) { throw new BadRequestError(String(err.message || err)); }
+}, $apis.requireAuth("users"));
+routerAdd("POST", "/api/budget/oauth/{rid}", (e) => {
+  const O = require(`${__hooks}/lib/oauth.js`);
+  try { return e.json(200, O.decide(e.app, e.auth.id, e.request.pathValue("rid"), !!(e.requestInfo().body || {}).approve)); }
+  catch (err) { throw new BadRequestError(String(err.message || err)); }
+}, $apis.requireAuth("users"));
+
 // no server-to-client stream and no sessions to end
 routerAdd("GET", "/mcp", (e) => { e.response.header().set("Allow", "POST"); return e.json(405, { message: "Use POST with JSON-RPC." }); });
 routerAdd("DELETE", "/mcp", (e) => { e.response.header().set("Allow", "POST"); return e.json(405, { message: "No session to end." }); });

@@ -1,5 +1,5 @@
 {
-  "version": "2.20.0",
+  "version": "2.21.0",
   "released": "2026-12-11",
-  "motd": "Ask an AI about your budget: Settings > AI agents gives Claude (or any MCP app) read-only access with a key you control. Keys can expire, you can revoke them anytime, and you can see what each agent looked at."
+  "motd": "Add Keel to Claude as a custom connector: in Claude's Settings > Connectors, paste the URL from Keel's Settings > AI agents, then approve. It's read-only, and you can disconnect it anytime."
 }

@@ -25,19 +25,35 @@ const today = () => util.today().slice(0, 10);
 
 // ---------------------------------------------------------------- keys
 
+const msOf = (s) => (s ? new Date(String(s).replace(" ", "T")).getTime() : 0);
+
 function listKeys(app, userId) {
-  return app.findRecordsByFilter("agent_keys", "user = {:u}", "-created", 0, 0, { u: userId }).map((k) => ({
-    id: k.id, label: k.getString("label"), hint: k.getString("hint"), created: k.getString("created"),
-    expires: k.getString("expires") || null, last_used: k.getString("last_used") || null, uses: k.getInt("uses"),
-    expired: !!k.getString("expires") && new Date(k.getString("expires").replace(" ", "T")).getTime() < Date.now(),
-  }));
+  return app.findRecordsByFilter("agent_keys", "user = {:u}", "-created", 0, 0, { u: userId }).map((k) => {
+    const oauth = k.getString("kind") === "oauth";
+    // an app connected with OAuth stays connected while it keeps refreshing; its access token is short
+    const exp = oauth ? k.getString("refresh_expires") : k.getString("expires");
+    return {
+      id: k.id, label: k.getString("label"), hint: k.getString("hint"), created: k.getString("created"),
+      kind: oauth ? "oauth" : "key", redirect_host: k.getString("redirect_host") || null,
+      expires: exp || null, last_used: k.getString("last_used") || null, uses: k.getInt("uses"),
+      expired: !!exp && msOf(exp) < Date.now(),
+    };
+  });
+}
+
+// browsers on other sites can't use a key; claude.ai's connector may send its own origin
+function originAllowed(app, origin) {
+  const own = (app.settings().meta.appURL || "").replace(/\/$/, "");
+  if (origin === own) return true;
+  const extra = String($os.getenv("MCP_ALLOWED_ORIGINS") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  return ["https://claude.ai", "https://claude.com"].concat(extra).indexOf(origin) >= 0;
 }
 
 function createKey(app, userId, body) {
   const label = String(body.label || "").trim().slice(0, 60) || "AI agent";
   const days = parseInt(body.days, 10);
   if ([30, 90, 365, 0].indexOf(days) < 0) throw new Error("Pick how long the key should last.");
-  if (app.countRecords("agent_keys", $dbx.hashExp({ user: userId })) >= MAX_KEYS) throw new Error(`You can have up to ${MAX_KEYS} agent keys. Revoke one you don't use first.`);
+  if (app.findRecordsByFilter("agent_keys", "user = {:u} && kind != 'oauth'", "", 0, 0, { u: userId }).length >= MAX_KEYS) throw new Error(`You can have up to ${MAX_KEYS} agent keys. Revoke one you don't use first.`);
   const key = PREFIX + $security.randomStringWithAlphabet(40, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
   const rec = new Record(app.findCollectionByNameOrId("agent_keys"));
   rec.set("user", userId);
@@ -46,6 +62,7 @@ function createKey(app, userId, body) {
   rec.set("hint", key.slice(0, 9) + "…" + key.slice(-4));
   if (days) rec.set("expires", new Date(Date.now() + days * 86400000).toISOString().replace("T", " "));
   rec.set("uses", 0);
+  rec.set("kind", "key");
   app.save(rec);
   return { key, id: rec.id, label, hint: rec.getString("hint"), expires: rec.getString("expires") || null };
 }
@@ -71,7 +88,7 @@ function authenticate(app, header) {
   let key;
   try { key = app.findFirstRecordByFilter("agent_keys", "hash = {:h}", { h: hashOf(m[1]) }); } catch (_) { return null; }
   const exp = key.getString("expires");
-  if (exp && new Date(exp.replace(" ", "T")).getTime() < Date.now()) return null;
+  if (exp && msOf(exp) < Date.now()) return null;
   let user;
   try { user = app.findRecordById("users", key.getString("user")); } catch (_) { return null; }
   return { key, user };
@@ -331,4 +348,4 @@ function handle(app, auth, msg, ip) {
   }
 }
 
-module.exports = { authenticate, rateLimited, touch, handle, rpcError, listKeys, createKey, revokeKey, activity, TOOLS, PROTOCOLS };
+module.exports = { originAllowed, authenticate, rateLimited, touch, handle, rpcError, listKeys, createKey, revokeKey, activity, TOOLS, PROTOCOLS };
