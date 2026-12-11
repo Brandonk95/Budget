@@ -1,5 +1,5 @@
 {
-  "version": "2.21.0",
+  "version": "2.22.0",
   "released": "2026-12-11",
-  "motd": "Add Keel to Claude as a custom connector: in Claude's Settings > Connectors, paste the URL from Keel's Settings > AI agents, then approve. It's read-only, and you can disconnect it anytime."
+  "motd": "Choose exactly what each AI agent can see, and optionally let one suggest changes: new categories, budgets, recategorizing and rules. Every kind of change starts off, and each suggestion waits for your OK under Settings > AI agents."
 }

@@ -556,7 +556,7 @@
         : `<p class="callout warn small" style="text-align:left">${name} doesn't recognize this app${d.local ? "" : `, which sends you back to <b>${esc(d.redirect_host)}</b>`}. Only continue if you started connecting it yourself just now.</p>`}
       <ul class="act-list" style="text-align:left">
         <li>${actIcon("eye")}<span>It can <b>see</b> your accounts, balances, transactions, budgets, bills, goals and forecasts.</span></li>
-        <li>${actIcon("lock")}<span>It <b>can't</b> change anything, move money or see your bank login.</span></li>
+        <li>${actIcon("lock")}<span>It <b>can't</b> change anything, move money or see your bank login. You can let it suggest changes later in Settings, and approve each one.</span></li>
         <li>${actIcon("unplug")}<span>Disconnect it anytime in Settings under AI agents.</span></li>
       </ul>
       <p class="act-p small">Signed in as <b>${esc(me.email)}</b></p>
@@ -1117,7 +1117,7 @@
   // ------------------------------------------------------------------ dashboard
   // Answers three things first: how am I doing (Left to spend + status), what needs me (attention list),
   // what's coming (upcoming bills). Everything else supports those.
-  const ATT_ICON = { cashflow: "cashflow", recurring: "recurring", budget: "budget", transactions: "transactions", goals: "goals", review: "check" };
+  const ATT_ICON = { cashflow: "cashflow", recurring: "recurring", budget: "budget", transactions: "transactions", goals: "goals", review: "check", settings: "bot" };
 
   // ---- review inbox: new bank transactions wait here for a quick look
   const UNREVIEWED = "reviewed = false && estimated = false";
@@ -1184,7 +1184,7 @@
   }
   async function renderDashboard(view) {
     const b = monthBounds(state.month);
-    const [d, rec, nw, recent, goals, cf, pd, rvN] = await Promise.all([
+    const [d, rec, nw, recent, goals, cf, pd, rvN, agN] = await Promise.all([
       api("/api/budget/insights", { query: { month: state.month } }),
       api("/api/budget/recurring", { query: { month: state.month } }),
       api("/api/budget/networth", { query: { days: 30 } }),
@@ -1193,6 +1193,7 @@
       api("/api/budget/forecast", { query: { days: 30, accounts: cfAccountsParam() } }).catch(() => null),
       api("/api/budget/payday").catch(() => null),
       reviewCount(),
+      api("/api/budget/agent-changes/count").then((x) => x.pending).catch(() => 0),
       loadCategories(), loadAccounts(),
     ]);
     const today = d.daily.today;
@@ -1253,6 +1254,7 @@
       // a bill paid in full (rent: $1,650 of $1,650) isn't a warning
       else if (d.is_current && c.remaining >= 1 && c.spent / c.available >= 0.85) att.push(["warn", `${c.name} has ${money(c.remaining)} left (${Math.round((c.spent / c.available) * 100)}% used)`, "#/budget", "Budget"]);
     }
+    if (agN) att.push(["info", `${plural(agN, "change")} from an AI agent waiting for your OK`, "#/settings?ai", "Review"]);
     if (rvN && d.is_current) att.push(["info", `${plural(rvN, "new transaction")} to look over`, "#/review", "Review"]);
     if (d.uncategorized.count) att.push(["info", `${plural(d.uncategorized.count, "transaction")} (${money(d.uncategorized.amount)}) need a category`, "#/transactions?uncat=1", "Categorize"]);
     for (const g of goals.filter((g) => g.status === "behind" && g.per_day != null).slice(0, 1)) att.push(["info", `${g.name} is behind: add ${money(g.per_day)}/day to reach it by ${prettyDate(g.target_date)}`, "#/goals", "Goals"]);
@@ -3403,7 +3405,7 @@
 
           <section class="card" aria-labelledby="set-ai">
             <div class="card-h"><h2 id="set-ai" class="ic-h">${hIc("bot", "s7")}AI agents</h2></div>
-            <p class="small muted" style="margin-top:0">Let Claude or another AI assistant look at your budget and answer questions about it, over MCP. Agents can only read: they can't change anything, move money or reach your bank.</p>
+            <p class="small muted" style="margin-top:0">Let Claude or another AI assistant look at your budget and answer questions about it, over MCP. You choose what each agent can see. Agents can't change anything unless you let one suggest changes, and then each one waits for your OK. No agent can move money or reach your bank.</p>
             <div id="ai-box"></div>
           </section>
 
@@ -3502,7 +3504,7 @@
     const ia = $("#install-app"); if (ia) ia.onclick = runInstall;
     pushBox($("#push-box", view));
     calBox($("#cal-box", view));
-    agentBox($("#ai-box", view));
+    agentBox($("#ai-box", view)).then(() => { if (/[?&]ai\b/.test(location.hash)) { const c = $("#set-ai", view); if (c) c.scrollIntoView({ block: "start", behavior: "smooth" }); } });
     $("#digest-now").onclick = async () => { try { const r = await api("/api/budget/digest", { method: "POST" }); toast("Sent to " + r.to); } catch (err) { fail(err); } };
     $("#logout").onclick = () => { pb.authStore.clear(); history.replaceState(null, "", location.pathname); renderLanding(); };
     const rp = $("#reset-pw"); if (rp) rp.onclick = async () => { try { await pb.collection("users").requestPasswordReset(me.email); toast("Reset link sent"); } catch (err) { fail(err); } };
@@ -3656,17 +3658,37 @@
     const keyRow = (k) => {
       const oauth = k.kind === "oauth";
       const what = oauth ? `Connected app${k.redirect_host ? ` · ${esc(k.redirect_host)}` : ""}` : `<span class="code">${esc(k.hint)}</span> · ${until(k)}`;
-      return `<div class="ai-key">${hIc(oauth ? "link" : "bot", k.expired ? "s8" : oauth ? "s1" : "s7")}<span class="grow"><b>${esc(k.label)}</b><span class="small muted">${what} · ${k.last_used ? "used " + ago(k.last_used) : "not used yet"}${oauth && k.expired ? ` · <span class="pill err">Signed out</span>` : ""}</span></span><button class="btn sm danger ai-del" data-id="${k.id}" data-label="${esc(k.label)}" aria-label="${oauth ? "Disconnect" : "Revoke"} ${esc(k.label)}">${oauth ? "Disconnect" : "Revoke"}</button></div>`;
+      const reads = d.perms.filter((p) => p.group === "read" && k.perms[p.key]).length;
+      const writes = d.perms.filter((p) => p.group === "write" && k.perms[p.key]).length;
+      const access = `${reads === d.perms.filter((p) => p.group === "read").length ? "Reads everything" : reads ? `Reads ${reads} of ${d.perms.filter((p) => p.group === "read").length}` : "Reads nothing"} · ${writes ? `<span class="ai-w">Can suggest ${writes} kind${writes === 1 ? "" : "s"} of change</span>` : "Read-only"}`;
+      return `<div class="ai-key">${hIc(oauth ? "link" : "bot", k.expired ? "s8" : oauth ? "s1" : "s7")}<span class="grow"><b>${esc(k.label)}</b><span class="small muted">${what} · ${k.last_used ? "used " + ago(k.last_used) : "not used yet"}${oauth && k.expired ? ` · <span class="pill err">Signed out</span>` : ""}</span><span class="small muted">${access}</span></span><span class="row ai-btns"><button class="btn sm ai-perm" data-id="${k.id}">Permissions</button><button class="btn sm danger ai-del" data-id="${k.id}" data-label="${esc(k.label)}" aria-label="${oauth ? "Disconnect" : "Revoke"} ${esc(k.label)}">${oauth ? "Disconnect" : "Revoke"}</button></span></div>`;
     };
+    const chRow = (c) => `<div class="ai-ch" data-id="${c.id}">${hIc("bot", "s4")}<span class="grow"><b>${esc(c.summary)}</b><span class="small muted">${esc(c.label)} · ${ago(c.created)}</span>${c.reason ? `<span class="small ai-why">“${esc(c.reason)}”</span>` : ""}</span><span class="row ai-btns"><button class="btn sm primary ai-ok" data-id="${c.id}">Approve</button><button class="btn sm ai-no" data-id="${c.id}">Decline</button></span></div>`;
+    const ST = { approved: ["ok", "Approved"], declined: ["", "Declined"], failed: ["err", "Couldn't apply"], expired: ["", "Expired"] };
+    const doneRow = (c) => `<li><span class="pill ${ST[c.status][0]}">${ST[c.status][1]}</span> ${esc(c.summary)}<span class="muted"> · ${esc(c.label)}${c.result && c.status === "failed" ? ` · ${esc(c.result)}` : ""}</span></li>`;
     const actRow = (a) => `<li><span class="${a.ok ? "" : "ai-fail"}">${esc(a.tool.replace(/_/g, " "))}</span><span class="muted"> · ${esc(a.label)} · ${ago(a.when)}</span></li>`;
     box.innerHTML = `
+      ${d.pending.length ? `<div class="ai-pend"><div class="row"><b class="grow">Waiting for your OK</b><span class="pill warn-p">${d.pending.length}</span></div>${d.pending.map(chRow).join("")}</div>` : ""}
       ${d.keys.length ? `<div class="ai-keys">${d.keys.map(keyRow).join("")}</div>` : ""}
       <div class="ai-conn"><b class="small">Claude (claude.ai or the Claude app)</b><span class="small muted">Settings → Connectors → Add custom connector, paste this URL, then approve here when asked.</span>
         <div class="cal-url"><input readonly value="${esc(d.url)}" aria-label="Connector URL" id="ai-url"><button class="btn" id="ai-url-copy">Copy</button></div></div>
       <div class="ai-conn"><b class="small">Claude Code and other MCP apps</b><span class="small muted">Make a key the app sends with each request.</span>
         <div class="row" style="margin-top:8px"><button class="btn" id="ai-new">${icon("bot")} Make a key</button></div></div>
+      ${d.decided.length ? `<details class="ai-act"><summary class="small">Recent suggestions</summary><ul class="small">${d.decided.map(doneRow).join("")}</ul></details>` : ""}
       ${d.activity.length ? `<details class="ai-act"><summary class="small">Recent agent activity</summary><ul class="small">${d.activity.map(actRow).join("")}</ul></details>` : ""}`;
     $("#ai-new", box).onclick = () => newAgentKey(d, () => agentBox(box));
+    $$(".ai-perm", box).forEach((b) => (b.onclick = () => agentPerms(d, d.keys.find((k) => k.id === b.dataset.id), () => agentBox(box))));
+    const decide = async (b, approve) => {
+      b.disabled = true; b.classList.add("loading");
+      try {
+        const r = await api(`/api/budget/agent-changes/${b.dataset.id}`, { method: "POST", body: { approve } });
+        toast(r.status === "approved" ? (r.result || "Done") : r.status === "declined" ? "Declined" : "Couldn't apply: " + r.result);
+        if (r.status === "approved") loadCategories().catch(() => {});
+      } catch (err) { fail(err); }
+      agentBox(box);
+    };
+    $$(".ai-ok", box).forEach((b) => (b.onclick = () => decide(b, true)));
+    $$(".ai-no", box).forEach((b) => (b.onclick = () => decide(b, false)));
     $("#ai-url", box).onfocus = (e) => e.target.select();
     $("#ai-url-copy", box).onclick = async () => { try { await navigator.clipboard.writeText(d.url); toast("Connector URL copied"); } catch (_) { $("#ai-url", box).select(); toast("Press Ctrl+C to copy"); } };
     $$(".ai-del", box).forEach((b) => (b.onclick = async () => {
@@ -3676,20 +3698,60 @@
     }));
   }
 
+  function permToggles(d, perms) {
+    const row = (p) => `<label class="set-row ai-pt"><span class="grow"><b>${esc(p.label)}</b><span class="small muted">${esc(p.desc)}</span></span><input type="checkbox" class="sw" name="${p.key}" ${perms[p.key] ? "checked" : ""}></label>`;
+    return `<div class="set-h">What it can see</div>${d.perms.filter((p) => p.group === "read").map(row).join("")}
+      <div class="set-h">What it can suggest</div>
+      <p class="small muted" style="margin:0 0 4px">Off unless you turn them on. A suggestion changes nothing until you approve it here, under AI agents.</p>
+      ${d.perms.filter((p) => p.group === "write").map(row).join("")}`;
+  }
+  const defaultPerms = (d) => d.perms.reduce((o, p) => { o[p.key] = p.def; return o; }, {});
+  // recategorizing needs transaction refs, so it follows Transactions
+  function linkPerms(form) {
+    const t = form.elements.read_transactions, r = form.elements.write_recategorize;
+    if (!t || !r) return;
+    const sync = () => { if (!t.checked) r.checked = false; r.disabled = !t.checked; };
+    t.addEventListener("change", sync); sync();
+  }
+  const readPerms = (form, d) => d.perms.reduce((o, p) => { o[p.key] = !!form.elements[p.key].checked; return o; }, {});
+
+  function agentPerms(d, k, done) {
+    modal(`Permissions: ${k.label}`, `
+      <form id="ai-pf" class="stack">
+        ${permToggles(d, k.perms)}
+        <p class="small muted" style="margin:4px 0 0">${k.kind === "oauth" ? "Claude may need to reconnect, or start a new chat, to see newly allowed tools." : "The agent sees the change on its next request; some apps need a restart to notice new tools."}</p>
+        <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div>
+      </form>`, {
+      onMount: (m, close) => {
+        const f = $("#ai-pf", m);
+        linkPerms(f);
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          const perms = readPerms(f, d);
+          const newWrites = d.perms.filter((p) => p.group === "write" && perms[p.key] && !k.perms[p.key]);
+          if (newWrites.length && !(await confirmBox(`Let ${k.label} suggest: ${newWrites.map((p) => p.label.replace(/^Suggest /, "")).join(", ")}? You'll still approve each suggestion before anything changes.`, "Allow"))) return;
+          try { await api(`/api/budget/agents/${k.id}/perms`, { method: "POST", body: { perms } }); toast("Permissions saved"); close(); done(); } catch (err) { fail(err); }
+        };
+      },
+    });
+  }
+
   function newAgentKey(d, done) {
     modal("Connect an AI agent", `
       <form id="ai-form" class="stack">
         <label class="field"><span>Name it after the agent</span><input name="label" maxlength="60" placeholder="Claude Code on my laptop" required></label>
         <label class="field"><span>Key works for</span><select name="days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option><option value="0">Until I revoke it</option></select></label>
-        <p class="small muted" style="margin:0">The agent can see your accounts, balances, transactions, budgets, bills, goals and forecasts, the same as you see here. It can't see your bank login or change anything.</p>
+        <details class="ai-pdet"><summary class="small">Choose what it can see and suggest <span class="muted">(reads everything, suggests nothing)</span></summary>${permToggles(d, defaultPerms(d))}</details>
+        <p class="small muted" style="margin:0">It can never see your bank login, move money, or change anything without your OK.</p>
         <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Make key</button></div>
       </form>`, {
       onMount: (m, close) => {
+        linkPerms($("#ai-form", m));
         $("#ai-form", m).onsubmit = async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           let k;
-          try { k = await api("/api/budget/agents", { method: "POST", body: { label: fd.get("label"), days: Number(fd.get("days")) } }); } catch (err) { fail(err); return; }
+          try { k = await api("/api/budget/agents", { method: "POST", body: { label: fd.get("label"), days: Number(fd.get("days")), perms: readPerms(e.target, d) } }); } catch (err) { fail(err); return; }
           close();
           showAgentKey(d.url, k);
           done();

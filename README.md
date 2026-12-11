@@ -11,7 +11,7 @@
 - **Until payday**: what's safe to spend before your next paycheck lands (checking, minus the bills due before then and the cushion you keep), and a plan for your latest paycheck: the bills due before the next one, a share for your goals, and the spending money left, per day. The plan is in the paycheck email too.
 - **Notifications on your phone or computer**: turn them on per device in Settings, and the alerts you've switched on (paychecks, large charges, budgets, bills, low balance and more) pop up as notifications as well as emails. They work without email set up too. On iPhone, add Keel to your Home Screen first.
 - **Bill calendar**: a private link you subscribe to in Google Calendar, Apple Calendar or Outlook, with your bills, subscriptions and paydays. Make a new link any time and the old one stops working.
-- **AI agents (MCP)**: add Keel to Claude as a custom connector, or give any MCP app a key, for read-only access to your budget, then ask things like "How am I doing this month?" Keys can expire, can be revoked, and every look is logged. See [AI agents](#ai-agents-mcp).
+- **AI agents (MCP)**: add Keel to Claude as a custom connector, or give any MCP app a key, choosing per agent what it can see and, if you want, what it can suggest changing (each suggestion waits for your approval), then ask things like "How am I doing this month?" Keys can expire, can be revoked, and every look is logged. See [AI agents](#ai-agents-mcp).
 - **Review inbox**: new transactions from your bank wait for a quick look. Check each one off or fix its category in one tap (Keel learns the merchant), or mark them all reviewed. The Transactions tab shows how many are waiting. It's optional: each person can turn it off in Settings → More settings (or from the Review page).
 - **Cash-flow forecast**: your checking balance projected day by day for the next 30 to 90 days, with bills and paychecks on their expected dates plus your usual everyday spending. It shows the lowest point and your balance before the next payday. If your pay or spending changed, turn off the months that don't look like now and the forecast learns only from the rest. Set a warning level and get an email when your balance is projected to drop below it in the next two weeks.
 - **Reports**: a month or year in review. Income against spending, what you kept and your savings rate, the categories that changed most, top merchants, largest purchases and what your subscriptions cost. A year view charts income and spending month by month. The month's report is also emailed on the 1st.
@@ -133,11 +133,23 @@ Other MCP apps (Cursor, VS Code, a `.mcp.json` file) take the same URL and heade
 { "mcpServers": { "keel": { "type": "http", "url": "https://your-keel/mcp", "headers": { "Authorization": "Bearer keel_…" } } } }
 ```
 
-Tools: `get_overview`, `list_accounts`, `search_transactions`, `get_budget`, `get_spending`, `get_bills`, `get_cash_flow_forecast`, `get_payday`, `get_goals`, `get_net_worth_history` and `get_monthly_report`.
+Reading tools: `get_overview`, `list_accounts`, `search_transactions`, `get_budget`, `get_spending`, `get_bills`, `get_cash_flow_forecast`, `get_payday`, `get_goals`, `get_net_worth_history` and `get_monthly_report`.
+
+**Permissions, per agent.** Each key or connected app has a **Permissions** button (you can also choose them when making a key). An agent only sees the tools it's allowed.
+
+| What it can see (on by default) | What it can suggest (off by default) |
+| --- | --- |
+| Budgets and spending | New categories (`suggest_new_category`) |
+| Transactions | Budget changes (`suggest_category_budget`) |
+| Accounts and net worth | Recategorizing a transaction (`suggest_recategorize`, needs Transactions) |
+| Bills and paychecks | Categorization rules (`suggest_rule`) |
+| Forecast and goals | |
+
+Suggestions never change anything by themselves. They wait under **Settings → AI agents → Waiting for your OK** (with a note on Overview and a phone notification) until someone in the household approves or declines each one; they're checked again when approved, and expire after 14 days. Agents can follow up with `get_pending_changes`.
 
 How it's kept safe:
 
-- **Read-only.** There are no tools that change data, move money or talk to a bank, and every tool is marked read-only for the agent.
+- **Read-only unless you say otherwise.** Every kind of change starts off for every agent. Even when one is on, the agent only files a suggestion you approve. No tool can move money or talk to a bank.
 - **Keys and tokens you control.** Only SHA-256 fingerprints of keys, codes and tokens are stored, so a database copy can't be used to connect. Keys can expire; revoking a key or disconnecting an app works on the next request. A sign-in code works once for 5 minutes, and using it twice ends the connection it made.
 - **Your data only.** A key sees what its maker sees in the app (their household's data). Bank-connection secrets, account numbers and internal ids are never sent.
 - **Logged.** Each tool call (agent, tool, arguments, success) shows under *Recent agent activity* and is kept 90 days.
@@ -222,6 +234,7 @@ pb_hooks/        server logic (JS, runs inside PocketBase)
   lib/payday.js     until payday and the paycheck plan
   lib/mcp.js        the read-only MCP server for AI agents, and its keys
   lib/oauth.js      OAuth sign-in for MCP apps like claude.ai connectors
+  lib/changes.js    changes agents suggest, waiting for approval
   lib/rules.js      auto-categorization and default categories
 pb_public/       web app (vanilla JS + PocketBase SDK)
 tools/push/      keel-push, a small Go helper in the image that sends Web Push (encryption and signing)
@@ -252,7 +265,9 @@ pb_public/brand/ web-sized favicon, logo and wordmark
 | `POST /api/budget/household/settings` | `{budget_total, income_override, cash_floor}`: the household's shared settings |
 | `GET /api/budget/agents` | Your agent keys (no secrets), recent agent activity and the MCP URL |
 | `POST /api/budget/agents` | `{label, days}` (`days` 30, 90, 365 or 0 for no end): makes an agent key and returns it once |
-| `DELETE /api/budget/agents/{id}` | Revokes an agent key |
+| `DELETE /api/budget/agents/{id}` | Revokes an agent key or disconnects an app |
+| `POST /api/budget/agents/{id}/perms` | `{perms: {read_budget, …, write_rules}}`: what that agent may see and suggest |
+| `POST /api/budget/agent-changes/{id}` | `{approve}`: approves (applies) or declines a suggested change |
 | `POST /mcp` | The MCP endpoint. Uses an agent key or OAuth access token (`Authorization: Bearer keel_…`), not a login |
 | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` | OAuth metadata for MCP apps |
 | `POST /oauth/register`, `GET /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` | The OAuth endpoints (no login; the approve step happens in the web app) |

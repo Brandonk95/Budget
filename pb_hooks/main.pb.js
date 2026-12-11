@@ -488,7 +488,33 @@ routerAdd("POST", "/api/budget/digest", (e) => {
 // ---- AI agents (MCP): keys are managed here with a normal login; the agent itself calls /mcp
 routerAdd("GET", "/api/budget/agents", (e) => {
   const mcp = require(`${__hooks}/lib/mcp.js`);
-  return e.json(200, { url: (e.app.settings().meta.appURL || "").replace(/\/$/, "") + "/mcp", keys: mcp.listKeys(e.app, e.auth.id), activity: mcp.activity(e.app, e.auth.id, 30), tools: mcp.TOOLS.map((t) => t.title) });
+  const changes = require(`${__hooks}/lib/changes.js`);
+  const uid = e.auth.getString("household") || e.auth.id;
+  return e.json(200, {
+    url: (e.app.settings().meta.appURL || "").replace(/\/$/, "") + "/mcp",
+    keys: mcp.listKeys(e.app, e.auth.id),
+    perms: mcp.PERMS.map((p) => ({ key: p.key, group: p.group, label: p.label, desc: p.desc, def: p.def })),
+    pending: changes.list(e.app, uid, { pending: true }),
+    decided: changes.list(e.app, uid, { limit: 60 }).filter((c) => c.status !== "pending").slice(0, 15),
+    activity: mcp.activity(e.app, e.auth.id, 30),
+  });
+}, $apis.requireAuth("users"));
+// what one agent may read and suggest (only its maker can change this)
+routerAdd("POST", "/api/budget/agents/{id}/perms", (e) => {
+  const out = require(`${__hooks}/lib/mcp.js`).setPerms(e.app, e.auth.id, e.request.pathValue("id"), (e.requestInfo().body || {}).perms || {});
+  if (!out) throw new NotFoundError();
+  return e.json(200, { perms: out });
+}, $apis.requireAuth("users"));
+// approve or decline a suggested change (anyone in the household)
+routerAdd("POST", "/api/budget/agent-changes/{id}", (e) => {
+  const changes = require(`${__hooks}/lib/changes.js`);
+  const uid = e.auth.getString("household") || e.auth.id;
+  try { return e.json(200, changes.decide(e.app, uid, e.auth.id, e.request.pathValue("id"), !!(e.requestInfo().body || {}).approve)); }
+  catch (err) { throw new BadRequestError(String(err.message || err)); }
+}, $apis.requireAuth("users"));
+routerAdd("GET", "/api/budget/agent-changes/count", (e) => {
+  const uid = e.auth.getString("household") || e.auth.id;
+  return e.json(200, { pending: e.app.countRecords("agent_changes", $dbx.hashExp({ user: uid, status: "pending" })) });
 }, $apis.requireAuth("users"));
 routerAdd("POST", "/api/budget/agents", (e) => {
   try { return e.json(200, require(`${__hooks}/lib/mcp.js`).createKey(e.app, e.auth.id, e.requestInfo().body || {})); }

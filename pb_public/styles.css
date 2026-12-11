@@ -1688,6 +1688,20 @@ svg.spark { color: var(--s1); }
 .ai-act { margin-top: 14px; }
 .ai-act summary { cursor: pointer; color: var(--muted); }
 .ai-fail { color: var(--bad-text); }
+.ai-btns { gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
+.ai-w { color: var(--warn-text); }
+.ai-pend { margin-bottom: 14px; padding: 4px 12px 8px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 9%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent); }
+.ai-pend > .row { padding: 8px 0 2px; align-items: center; }
+.ai-ch { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--warn) 22%, transparent); }
+.ai-ch .grow { display: flex; flex-direction: column; min-width: 0; }
+.ai-why { color: var(--muted); font-style: italic; }
+.ai-pdet summary { cursor: pointer; }
+.ai-pdet[open] summary { margin-bottom: 4px; }
+.ai-pt { padding: 10px 0; }
+/* the card is a narrow column: actions go on their own line, lined up with the text */
+.ai-key, .ai-ch { flex-wrap: wrap; align-items: flex-start; }
+.ai-key .grow, .ai-ch .grow { flex: 1 1 0; }
+.ai-btns { width: 100%; padding-left: 42px; margin-top: -2px; }
 .ai-act ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .ai-snip { margin-top: 12px; }
 .ai-snip .row { align-items: center; margin-bottom: 4px; }
