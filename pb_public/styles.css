@@ -832,7 +832,12 @@ div.set-row { cursor: default; }
 .set-link svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
 .set-link .grow { display: flex; flex-direction: column; gap: 2px; }
 .rule-list { display: grid; }
-.rule { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.rule { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+/* what it matches on one line (wrapping if long), the category under it, Remove on the right */
+.rule-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rule-main .code { white-space: normal; overflow-wrap: anywhere; }
+.rule-to { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rule .rule-del { flex-shrink: 0; }
 .rule:last-child { border-bottom: 0; }
 .top-align { align-items: start; }
 .theme-prev { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }

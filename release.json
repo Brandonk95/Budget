@@ -1,5 +1,5 @@
 {
-  "version": "2.26.0",
+  "version": "2.26.1",
   "released": "2026-12-14",
-  "motd": "Categorization rules can now match on amount, not just text: an exact amount like $15.99, a range, money in or out, or text and amount together. AI agents can see your rules and suggest amount rules too."
+  "motd": "Long categorization rules no longer run into their category and Remove button: each rule now shows what it matches, with its category underneath."
 }

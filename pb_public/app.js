@@ -3450,7 +3450,7 @@
           <section class="card" aria-labelledby="set-ru">
             <div class="card-h"><h2 id="set-ru" class="ic-h">${hIc("tag", "s2")}Categorization rules</h2><div class="spacer"></div><button class="btn sm" id="run-rules">Apply now</button><button class="btn sm primary" id="add-rule">+ Rule</button></div>
             <p class="small muted" style="margin-top:0">A transaction that matches a rule's text, amount, or both gets that category. After rules, Keel uses what you've picked by hand for each merchant, then its list of common merchants.</p>
-            ${rules.length ? `<div class="rule-list">${rules.map((r) => { const c = catById(r.category); return `<div class="rule"><span class="code">${esc(ruleText(r))}</span><span class="muted" aria-hidden="true">→</span><span class="grow">${c ? catLabel(c) : "?"}</span><button class="btn sm danger rule-del" data-id="${r.id}" aria-label="Remove rule ${esc(ruleText(r))}">Remove</button></div>`; }).join("")}</div>`
+            ${rules.length ? `<div class="rule-list">${rules.map((r) => { const c = catById(r.category); return `<div class="rule"><span class="grow rule-main"><span class="code">${esc(ruleText(r))}</span><span class="rule-to"><span class="muted" aria-hidden="true">→</span>${c ? catLabel(c) : "?"}</span></span><button class="btn sm danger rule-del" data-id="${r.id}" aria-label="Remove rule ${esc(ruleText(r))}">Remove</button></div>`; }).join("")}</div>`
               : `<div class="empty small">No rules yet. When you change a transaction's category, Keel offers to make one.</div>`}
           </section>
           <section class="card" aria-labelledby="set-el">
