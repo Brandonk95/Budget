@@ -1,5 +1,5 @@
 {
-  "version": "2.25.0",
-  "released": "2026-12-11",
-  "motd": "AI agents can now suggest your overall budget settings too: the monthly spending budget, expected income and low-balance warning. Off until you turn it on in the agent's Permissions."
+  "version": "2.26.0",
+  "released": "2026-12-14",
+  "motd": "Categorization rules can now match on amount, not just text: an exact amount like $15.99, a range, money in or out, or text and amount together. AI agents can see your rules and suggest amount rules too."
 }

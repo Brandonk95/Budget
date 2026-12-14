@@ -388,9 +388,16 @@ const TOOLS = [
     { ref: { type: "string", description: "The transaction's ref." }, category: { type: "string", description: "Category name, or 'uncategorized'." } },
     ["ref", "category"], "recategorize_transaction"),
   suggest("write_rules", "suggest_rule", "Suggest a categorization rule",
-    "Suggest a rule: transactions whose description or payee contains the text get the category, now and in the future.",
-    { pattern: { type: "string", minLength: 3, maxLength: 120, description: "Text to match, e.g. 'netflix'." }, category: { type: "string", description: "Category name." } },
-    ["pattern", "category"], "create_rule"),
+    "Suggest a rule: matching transactions get the category, now and in the future. A rule can match text, amount, direction or a mix; every condition given must hold. Without text the amount must be narrow (exact, or within 5%). Check get_rules first.",
+    {
+      pattern: { type: "string", minLength: 3, maxLength: 120, description: "Text the description or payee contains, e.g. 'netflix'. Optional if an amount is given." },
+      amount: { type: "number", exclusiveMinimum: 0, description: "Exact amount, ignoring sign (e.g. 15.99). Shortcut for amount_min = amount_max." },
+      amount_min: { type: "number", minimum: 0, description: "Lowest amount, ignoring sign." },
+      amount_max: { type: "number", minimum: 0, description: "Highest amount, ignoring sign." },
+      direction: { type: "string", enum: ["out", "in", "any"], description: "out = spending, in = deposits. Default any." },
+      category: { type: "string", description: "Category name." },
+    },
+    ["category"], "create_rule"),
   suggest("write_settings", "suggest_budget_settings", "Suggest budget settings",
     "Suggest changing the household's overall budget settings. Give one or more; leave out what shouldn't change. Category budgets are separate (suggest_category_budget).",
     {
@@ -419,6 +426,18 @@ const TOOLS = [
       account: { type: "string", description: "Account name to track, optional." },
     },
     ["name", "target"], "create_goal"),
+  tool("read_budget", "get_rules", "Categorization rules",
+    "The household's categorization rules, most specific first: what each matches (text, amount, direction) and its category.",
+    {},
+    (app, uid) => {
+      const R = require(`${__hooks}/lib/rules.js`);
+      const names = {};
+      for (const c of app.findRecordsByFilter("categories", "user = {:u}", "", 0, 0, { u: uid })) names[c.id] = c.getString("name");
+      return { rules: R.context(app, uid).rules.map((r) => ({
+        matches: R.describeRule(r), text: r.pattern || undefined,
+        amount_min: r.min || undefined, amount_max: r.max || undefined, direction: r.dir || "any", category: names[r.category] || "?",
+      })) };
+    }),
   tool("any_write", "get_pending_changes", "Your suggestions",
     "Changes this household's agents suggested recently and whether each was approved, declined or is still waiting.",
     { only_waiting: { type: "boolean", description: "Only ones still waiting. Default false." } },

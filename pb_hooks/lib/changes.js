@@ -201,18 +201,31 @@ const ACTIONS = {
   },
   create_rule: {
     check(app, uid, a) {
-      const pattern = cleanText(a.pattern, 120);
-      if (pattern.length < 3) throw new Error("A rule's text needs at least 3 characters.");
+      const R = require(`${__hooks}/lib/rules.js`);
+      const pattern = cleanText(a.pattern, 120).toLowerCase();
+      if (pattern && pattern.length < 3) throw new Error("A rule's text needs at least 3 characters.");
+      const exact = a.amount != null ? amount(a.amount, "amount") : 0;
+      const min = exact || (a.amount_min != null ? amount(a.amount_min, "amount_min") : 0);
+      const max = exact || (a.amount_max != null ? amount(a.amount_max, "amount_max") : 0);
+      const dir = a.direction == null || a.direction === "any" ? "" : String(a.direction).toLowerCase();
+      if (["", "in", "out"].indexOf(dir) < 0) throw new Error("direction must be in, out or any.");
+      const rule = { pattern, min, max, dir };
+      if (!R.hasCondition(rule)) throw new Error("Give pattern, an amount (amount, amount_min or amount_max), or both.");
+      if (min > 0 && max > 0 && min > max) throw new Error("amount_min is more than amount_max.");
+      // an amount-only rule catches everything at that amount, so keep it narrow
+      if (!pattern && !(min > 0 && max > 0 && max - min <= Math.max(1, max * 0.05))) throw new Error("A rule without text needs a narrow amount: an exact amount, or a range within 5%.");
       const c = categoryByName(app, uid, a.category);
-      const dupe = app.findRecordsByFilter("rules", "user = {:u}", "", 0, 0, { u: uid }).some((r) => r.getString("pattern").toLowerCase() === pattern.toLowerCase());
-      if (dupe) throw new Error(`There's already a rule for “${pattern}”.`);
-      return { args: { pattern, category: c.id, name: c.getString("name") }, summary: `Rule: anything containing “${pattern}” goes to ${c.getString("name")}` };
+      const same = (r) => r.pattern === pattern && r.min === min && r.max === max && r.dir === dir;
+      if (app.findRecordsByFilter("rules", "user = {:u}", "", 0, 0, { u: uid }).map(R.ruleOf).some(same)) throw new Error(`There's already that rule (${R.describeRule(rule)}).`);
+      return { args: { pattern, min, max, dir, category: c.id, name: c.getString("name") }, summary: `Rule: ${R.describeRule(rule)} → ${c.getString("name")}` };
     },
     apply(app, uid, a) {
       const c = app.findRecordById("categories", a.category);
       if (c.getString("user") !== uid) throw new Error("That category isn't here anymore.");
       const r = new Record(app.findCollectionByNameOrId("rules"));
       r.set("user", uid); r.set("pattern", a.pattern); r.set("category", a.category);
+      r.set("amount_min", a.min || 0); r.set("amount_max", a.max || 0); r.set("direction", a.dir || "");
+      require(`${__hooks}/lib/rules.js`).tidyRuleRecord(r);
       app.save(r);
       let n = 0;
       try { n = require(`${__hooks}/lib/rules.js`).applyToUncategorized(app, uid) || 0; } catch (_) {}

@@ -2081,10 +2081,30 @@
     $("button", el).onclick = () => { clearTimeout(timer); el.remove(); createRuleDialog(pattern, categoryId); };
   }
 
+  // "contains “netflix” · $15.99 · money out" (same wording as the server's describeRule)
+  function ruleText(r) {
+    const parts = [];
+    if (r.pattern) parts.push(`contains “${r.pattern}”`);
+    const m = (n) => money(Number(n));
+    const lo = r.amount_min || 0, hi = r.amount_max || 0;
+    if (lo > 0 && hi > 0) parts.push(lo === hi ? m(lo) : `${m(lo)}–${m(hi)}`);
+    else if (lo > 0) parts.push(`${m(lo)} or more`);
+    else if (hi > 0) parts.push(`up to ${m(hi)}`);
+    if (r.direction) parts.push(r.direction === "in" ? "money in" : "money out");
+    return parts.join(" · ");
+  }
+
   function createRuleDialog(pattern, categoryId) {
     modal("New categorization rule", `
       <form id="rule-form" class="stack">
-        <label class="field"><span>When description or payee contains</span><input name="pattern" required value="${esc(pattern)}"></label>
+        <label class="field"><span>When description or payee contains <span class="muted">(optional if you set an amount)</span></span><input name="pattern" value="${esc(pattern || "")}"></label>
+        <div class="set-h" style="padding-top:6px">And the amount <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">(optional)</span></div>
+        <div class="row" style="gap:10px;flex-wrap:wrap">
+          <label class="field" style="flex:1;min-width:110px"><span>From ($)</span><input name="amount_min" type="number" min="0" step="0.01" placeholder="any"></label>
+          <label class="field" style="flex:1;min-width:110px"><span>To ($)</span><input name="amount_max" type="number" min="0" step="0.01" placeholder="any"></label>
+          <label class="field" style="flex:1;min-width:130px"><span>Direction</span><select name="direction"><option value="">In or out</option><option value="out">Money out</option><option value="in">Money in</option></select></label>
+        </div>
+        <p class="small muted" style="margin:-4px 0 0">Put the same number in both for an exact amount, like a $15.99 subscription. Amounts ignore the sign.</p>
         <label class="field"><span>Set category to</span><select name="category" required>${categoryOptions(categoryId, { includeNone: false })}</select></label>
         <label class="check"><input type="checkbox" name="apply" checked> Also apply to existing uncategorized transactions</label>
         <div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save rule</button></div>
@@ -2093,8 +2113,11 @@
         $("#rule-form", m).onsubmit = async (e) => {
           e.preventDefault();
           const fd = Object.fromEntries(new FormData(e.target));
+          const lo = Number(fd.amount_min) || 0, hi = Number(fd.amount_max) || 0;
+          if (!fd.pattern.trim() && !lo && !hi) { toast("Add some text to match, an amount, or both."); return; }
+          if (lo && hi && lo > hi) { toast("“From” is more than “To”."); return; }
           try {
-            await pb.collection("rules").create({ user: dataUser(), pattern: fd.pattern.trim().toLowerCase(), category: fd.category });
+            await pb.collection("rules").create({ user: dataUser(), pattern: fd.pattern.trim().toLowerCase(), amount_min: lo, amount_max: hi, direction: fd.direction, category: fd.category });
             if (fd.apply) { const r = await api("/api/budget/apply-rules", { method: "POST" }); toast(`Rule saved · ${plural(r.updated, "transaction")} categorized`); }
             else toast("Rule saved");
             close();
@@ -3426,8 +3449,8 @@
         <div class="stack">
           <section class="card" aria-labelledby="set-ru">
             <div class="card-h"><h2 id="set-ru" class="ic-h">${hIc("tag", "s2")}Categorization rules</h2><div class="spacer"></div><button class="btn sm" id="run-rules">Apply now</button><button class="btn sm primary" id="add-rule">+ Rule</button></div>
-            <p class="small muted" style="margin-top:0">A transaction whose description or payee contains the text gets that category. After rules, Keel uses what you've picked by hand for each merchant, then its list of common merchants.</p>
-            ${rules.length ? `<div class="rule-list">${rules.map((r) => { const c = catById(r.category); return `<div class="rule"><span class="code">${esc(r.pattern)}</span><span class="muted" aria-hidden="true">→</span><span class="grow">${c ? catLabel(c) : "?"}</span><button class="btn sm danger rule-del" data-id="${r.id}" aria-label="Remove rule ${esc(r.pattern)}">Remove</button></div>`; }).join("")}</div>`
+            <p class="small muted" style="margin-top:0">A transaction that matches a rule's text, amount, or both gets that category. After rules, Keel uses what you've picked by hand for each merchant, then its list of common merchants.</p>
+            ${rules.length ? `<div class="rule-list">${rules.map((r) => { const c = catById(r.category); return `<div class="rule"><span class="code">${esc(ruleText(r))}</span><span class="muted" aria-hidden="true">→</span><span class="grow">${c ? catLabel(c) : "?"}</span><button class="btn sm danger rule-del" data-id="${r.id}" aria-label="Remove rule ${esc(ruleText(r))}">Remove</button></div>`; }).join("")}</div>`
               : `<div class="empty small">No rules yet. When you change a transaction's category, Keel offers to make one.</div>`}
           </section>
           <section class="card" aria-labelledby="set-el">

@@ -18,7 +18,7 @@
 - **Net worth** over time: assets minus credit cards and loans, recorded daily (earlier history is estimated from transactions).
 - **Overview**: spending so far this month against last month, left to spend, upcoming bills, accounts and recent transactions.
 - **Insights**: month-end projections, a 50/30/20 check and plain-language tips.
-- **Auto-categorization** that learns: your own rules ("contains *kroger* → Groceries") come first, then the categories you have picked by hand for each merchant, then a built-in directory of hundreds of merchants (groceries, gas, streaming, airlines, utilities, pet stores and more). It reads messy bank text like "PURCHASE AUTHORIZED ON 11/02 SQ *BLUE BOTTLE #123". Change one transaction's category and Keel files that merchant's other uncategorized and future transactions the same way.
+- **Auto-categorization** that learns: your own rules ("contains *kroger* → Groceries", "exactly $15.99 going out → Subscriptions", or text and amount together) come first, then the categories you have picked by hand for each merchant, then a built-in directory of hundreds of merchants (groceries, gas, streaming, airlines, utilities, pet stores and more). It reads messy bank text like "PURCHASE AUTHORIZED ON 11/02 SQ *BLUE BOTTLE #123". Change one transaction's category and Keel files that merchant's other uncategorized and future transactions the same way.
 - **Goals** that can follow an account balance ("have $10,000 in Savings by June"): what to add per day, week and month, your actual pace, a projected finish date, and a chart of the path to the target. Account balances are recorded daily.
 - **Automatic updates**: Watchtower checks for a new image every 5 minutes. Signed-in users see a "what's new" popup in the top-right corner, which they can turn off in Settings.
 - **Installable app** for phones and desktops: home-screen icon, full-screen window, opens offline.
@@ -133,7 +133,7 @@ Other MCP apps (Cursor, VS Code, a `.mcp.json` file) take the same URL and heade
 { "mcpServers": { "keel": { "type": "http", "url": "https://your-keel/mcp", "headers": { "Authorization": "Bearer keel_…" } } } }
 ```
 
-Reading tools: `get_overview`, `list_accounts`, `search_transactions`, `get_budget`, `get_spending`, `get_bills`, `get_cash_flow_forecast`, `get_payday`, `get_goals`, `get_net_worth_history` and `get_monthly_report`.
+Reading tools: `get_overview`, `list_accounts`, `search_transactions`, `get_budget`, `get_spending`, `get_bills`, `get_cash_flow_forecast`, `get_payday`, `get_goals`, `get_net_worth_history`, `get_monthly_report` and `get_rules`.
 
 **Permissions, per agent.** Each key or connected app has a **Permissions** button (you can also choose them when making a key). An agent only sees the tools it's allowed.
 
@@ -142,7 +142,7 @@ Reading tools: `get_overview`, `list_accounts`, `search_transactions`, `get_budg
 | Budgets and spending | New categories (`suggest_new_category`) |
 | Transactions | Budget changes (`suggest_category_budget`) |
 | Accounts and net worth | Recategorizing a transaction (`suggest_recategorize`, needs Transactions) |
-| Bills and paychecks | Categorization rules (`suggest_rule`) |
+| Bills and paychecks | Categorization rules by text, amount, direction or a mix (`suggest_rule`; an amount-only rule must be exact or within 5%) |
 | Forecast and goals | New bills, subscriptions or paychecks (`suggest_new_bill`, needs Bills and paychecks) |
 | | New savings goals (`suggest_goal`, needs Forecast and goals) |
 | | Budget settings: overall monthly budget, expected income, low-balance warning (`suggest_budget_settings`, needs Budgets and spending) |

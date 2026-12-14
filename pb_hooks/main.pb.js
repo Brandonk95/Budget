@@ -85,7 +85,10 @@ onRecordCreateRequest((e) => {
     if (r.getString("user") !== uid) throw new ForbiddenError("That " + col.replace(/s$/, "") + " isn't yours.");
   };
   if (name === "transactions") { owned("accounts", rec.getString("account")); owned("categories", rec.getString("category")); rec.set("split", false); }
-  if (name === "rules") owned("categories", rec.getString("category"));
+  if (name === "rules") {
+    owned("categories", rec.getString("category"));
+    try { require(`${__hooks}/lib/rules.js`).tidyRuleRecord(rec); } catch (err) { throw new BadRequestError(String(err && err.message || err)); }
+  }
   if (name === "accounts") { rec.set("connection", ""); rec.set("external_id", ""); }
   if (name === "recurring") {
     owned("accounts", rec.getString("account")); owned("categories", rec.getString("category"));
@@ -123,7 +126,10 @@ onRecordUpdateRequest((e) => {
       learn = !!rec.getString("category");
     }
   }
-  if (name === "rules") owned("categories", rec.getString("category"));
+  if (name === "rules") {
+    owned("categories", rec.getString("category"));
+    try { require(`${__hooks}/lib/rules.js`).tidyRuleRecord(rec); } catch (err) { throw new BadRequestError(String(err && err.message || err)); }
+  }
   if (name === "accounts") {
     const orig = rec.original();
     rec.set("connection", orig.getString("connection"));

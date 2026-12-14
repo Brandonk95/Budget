@@ -323,10 +323,57 @@ function merchantKey(tx) {
   return recurring.normalizePayee(tx.payee || tx.description || "");
 }
 
+// A rule matches when every condition it has holds: the text (description + payee contains it),
+// the amount (ignoring sign) within [min, max], and the direction (in = deposit, out = spending).
+// 0 means no limit for min and max. Rules with more conditions are more specific, so they're tried
+// first; ties go to the newest.
+function ruleOf(r) {
+  return {
+    pattern: r.getString("pattern").trim().toLowerCase(), category: r.getString("category"),
+    min: r.getFloat("amount_min") || 0, max: r.getFloat("amount_max") || 0, dir: r.getString("direction"),
+  };
+}
+const hasCondition = (r) => !!(r.pattern || r.min > 0 || r.max > 0);
+const specificity = (r) => (r.pattern ? 2 : 0) + (r.min > 0 || r.max > 0 ? 2 : 0) + (r.dir ? 1 : 0);
+function ruleMatches(r, text, amount) {
+  if (!hasCondition(r)) return false;
+  if (r.pattern && text.indexOf(r.pattern) === -1) return false;
+  const a = Math.abs(Number(amount) || 0);
+  if (r.dir === "in" && !(amount > 0)) return false;
+  if (r.dir === "out" && !(amount < 0)) return false;
+  // amounts compare in cents so $15.99 matches 15.99 exactly
+  const c = Math.round(a * 100);
+  if (r.min > 0 && c < Math.round(r.min * 100)) return false;
+  if (r.max > 0 && c > Math.round(r.max * 100)) return false;
+  return true;
+}
+// "contains “netflix” · $15.99 · money out"
+function describeRule(r) {
+  const parts = [];
+  if (r.pattern) parts.push(`contains “${r.pattern}”`);
+  const m = (n) => "$" + Number(n).toFixed(2);
+  if (r.min > 0 && r.max > 0) parts.push(r.min === r.max ? m(r.min) : `${m(r.min)}–${m(r.max)}`);
+  else if (r.min > 0) parts.push(`${m(r.min)} or more`);
+  else if (r.max > 0) parts.push(`up to ${m(r.max)}`);
+  if (r.dir) parts.push(r.dir === "in" ? "money in" : "money out");
+  return parts.join(" · ");
+}
+// Tidy a rule record before it's saved (from the app or an agent); throws with a readable message.
+function tidyRuleRecord(rec) {
+  rec.set("pattern", String(rec.getString("pattern") || "").trim().toLowerCase());
+  for (const f of ["amount_min", "amount_max"]) {
+    const v = rec.getFloat(f);
+    if (!(v > 0)) rec.set(f, 0); else rec.set(f, Math.round(v * 100) / 100);
+  }
+  const r = ruleOf(rec);
+  if (r.pattern && r.pattern.length < 2) throw new Error("A rule's text needs at least 2 characters.");
+  if (!hasCondition(r)) throw new Error("Give the rule some text to match, an amount, or both.");
+  if (r.min > 0 && r.max > 0 && r.min > r.max) throw new Error("The lowest amount is more than the highest.");
+}
 function loadRules(app, userId) {
   return app.findRecordsByFilter("rules", "user = {:u}", "-created", 0, 0, { u: userId })
-    .map((r) => ({ pattern: r.getString("pattern").toLowerCase(), category: r.getString("category") }))
-    .filter((r) => r.pattern);
+    .map(ruleOf).filter(hasCondition)
+    .map((r, i) => ({ r, i })).sort((x, y) => specificity(y.r) - specificity(x.r) || x.i - y.i).map((x) => x.r);
 }
 
 function loadCategoryIndex(app, userId) {
@@ -378,7 +425,7 @@ function categorize(ctx, tx) {
   const raw = (tx.description || "") + " " + (tx.payee || "");
   const text = raw.toLowerCase();
   for (const r of ctx.rules) {
-    if (text.indexOf(r.pattern) !== -1) return r.category;
+    if (ruleMatches(r, text, tx.amount)) return r.category;
   }
   const key = merchantKey(tx);
   if (key && ctx.learned && ctx.learned[key]) return ctx.learned[key];
@@ -510,4 +557,4 @@ function seedCategories(app, userId, only) {
   }
 }
 
-module.exports = { context, categorize, applyToUncategorized, refileLegacy, seedCategories, learnFrom, directoryMatch, clean, DIRECTORY, REGIONAL };
+module.exports = { tidyRuleRecord, ruleOf, ruleMatches, describeRule, hasCondition, context, categorize, applyToUncategorized, refileLegacy, seedCategories, learnFrom, directoryMatch, clean, DIRECTORY, REGIONAL };
