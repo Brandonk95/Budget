@@ -29,10 +29,15 @@ function parseAccessUrl(accessUrl) {
   };
 }
 
-function fetchAccounts(accessUrl, startUnix) {
+// A failure that says nothing about the connection itself: SimpleFIN was slow, down or unreachable.
+function isTemporary(msg) {
+  return /deadline exceeded|timeout|timed out|connection re(fused|set)|no such host|server misbehaving|network is unreachable|no route to host|broken pipe|\bEOF\b|SimpleFIN error (429|5\d\d)/i.test(String(msg || ""));
+}
+
+function fetchAccounts(accessUrl, startUnix, timeout) {
   const a = parseAccessUrl(accessUrl);
   const url = a.base + "/accounts?pending=1&start-date=" + Math.floor(startUnix);
-  const res = $http.send({ url, method: "GET", headers: { Authorization: a.auth }, timeout: 90 });
+  const res = $http.send({ url, method: "GET", headers: { Authorization: a.auth }, timeout: timeout || 90 });
   if (res.statusCode === 403) throw new Error("SimpleFIN denied access (403). Reconnect this bank with a new setup token.");
   if (res.statusCode === 402) throw new Error("SimpleFIN subscription payment required (402).");
   if (res.statusCode !== 200) throw new Error("SimpleFIN error " + res.statusCode + ": " + toString(res.body).slice(0, 300));
@@ -42,12 +47,12 @@ function fetchAccounts(accessUrl, startUnix) {
 }
 
 // Sync one bank_connections record. Returns { newTransactions: [Record], accounts: n, errors: [] }.
-function syncConnection(app, conn) {
+function syncConnection(app, conn, timeout) {
   const ingest = require(`${__hooks}/lib/ingest.js`);
   const rules = require(`${__hooks}/lib/rules.js`);
   const nowSec = Date.now() / 1000;
   const start = ingest.windowStartSec(conn, 89); // SimpleFIN caps requests at 90 days
-  const result = fetchAccounts(conn.getString("secret"), start);
+  const result = fetchAccounts(conn.getString("secret"), start, timeout);
   const ctx = rules.context(app, conn.getString("user"));
   const firstSync = conn.getDateTime("last_sync").isZero();
   let created = [];
@@ -85,4 +90,4 @@ function syncConnection(app, conn) {
   return { newTransactions: created, accounts: result.accounts.length, errors: hardFail ? result.errors : [] };
 }
 
-module.exports = { claim, syncConnection };
+module.exports = { claim, syncConnection, isTemporary };

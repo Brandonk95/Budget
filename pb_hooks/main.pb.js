@@ -631,6 +631,11 @@ cronAdd("budget_sync", $os.getenv("SYNC_CRON") || "0 */6 * * *", () => {
   require(`${__hooks}/lib/jobs.js`).syncAll($app);
 });
 
+// a sync that failed only because SimpleFIN was slow or down gets tried again sooner
+cronAdd("budget_sync_retry", "*/5 * * * *", () => {
+  require(`${__hooks}/lib/jobs.js`).retryDue($app);
+});
+
 cronAdd("budget_alerts", $os.getenv("ALERT_CRON") || "30 * * * *", () => {
   require(`${__hooks}/lib/jobs.js`).alertsAll($app);
 });

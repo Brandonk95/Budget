@@ -1,5 +1,5 @@
 {
-  "version": "2.26.1",
-  "released": "2026-12-14",
-  "motd": "Long categorization rules no longer run into their category and Remove button: each rule now shows what it matches, with its category underneath."
+  "version": "2.26.2",
+  "released": "2026-12-16",
+  "motd": "Fewer false alarms from bank sync: when SimpleFIN is just slow or down, Keel retries on its own and emails you only if there's been no good sync for a day."
 }

@@ -180,7 +180,7 @@ function syncFailed(app, user, conn, message) {
   send(app, user.getString("email"), "Bank sync failed",
     layout(app, "Bank sync failed", `<p style="margin:0">We couldn't refresh <b>${util.esc(conn.getString("name") || "your bank")}</b>:</p>
       <pre style="white-space:pre-wrap;background:#f5f7fa;padding:12px;border-radius:10px;font-size:13px">${util.esc(message)}</pre>
-      ${callout("Keel will try again on the next sync. If it keeps happening, reconnect the bank from the Accounts page.", "blue", "🔁")}`,
+      ${callout(/hasn't responded/.test(message) ? "This is usually a problem at SimpleFIN, not with your bank connection, so there's no need to reconnect." : "Keel will try again on the next sync. If it keeps happening, reconnect the bank from the Accounts page.", "blue", "🔁")}`,
     { tone: "red", icon: "🔌", kicker: "Bank connection", button: { label: "Open Accounts", href: `${app.settings().meta.appURL}/#/accounts` } }));
 }
 
